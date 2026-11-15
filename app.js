@@ -7270,10 +7270,11 @@ async function generateGSTReport() {
       { width: 15 },  // A: Bill Number
       { width: 13 },  // B: Date
       { width: 26 },  // C: Customer Name
-      { width: 22 },  // D: Taxable Value
-      { width: 13 },  // E: CGST
-      { width: 13 },  // F: SGST
-      { width: 13 },  // G: Total Amount
+      { width: 18 },  // D: Payment Mode
+      { width: 20 },  // E: Taxable Value
+      { width: 14 },  // F: CGST
+      { width: 14 },  // G: SGST
+      { width: 16 },  // H: Total Amount
     ];
 
     // ——— Color constants ———
@@ -7285,25 +7286,30 @@ async function generateGSTReport() {
 
     const segoeUI = { name: 'Segoe UI', family: 2 };
 
-    // ——— Row 1: KALP ———
+    const shop = typeof getShopDetails === 'function' ? getShopDetails() : {};
+    const shopName = shop.name || 'KALP';
+    const shopAddress = shop.address || 'SHOP NUMBER 14, PRIDE ICON, GOKUL ROAD, HUBLI - 580030';
+    const shopContact = `Phone: ${shop.phone || '8660213687'} | Email: ${shop.email || 'Kalphubli@gmail.com'} | GSTIN: ${shop.gstin || '29ABEFK9732A1ZB'}`;
+
+    // ——— Row 1: Shop Name ———
     const row1 = ws.getRow(1);
-    row1.getCell(1).value = 'KALP';
+    row1.getCell(1).value = shopName;
     row1.getCell(1).font = { ...segoeUI, size: 18, bold: true, color: { argb: NAVY } };
 
     // ——— Row 2: Address ———
     const row2 = ws.getRow(2);
-    row2.getCell(1).value = 'SHOP NUMBER 14, PRIDE ICON, GOKUL ROAD, HUBLI - 580030';
+    row2.getCell(1).value = shopAddress;
     row2.getCell(1).font = { ...segoeUI, size: 9, color: { argb: GRAY_TEXT } };
 
     // ——— Row 3: Contact ———
     const row3 = ws.getRow(3);
-    row3.getCell(1).value = 'Phone: 8660213687 | Email: Kalphubli@gmail.com | GSTIN: 29ABEFK9732A1ZB';
+    row3.getCell(1).value = shopContact;
     row3.getCell(1).font = { ...segoeUI, size: 9, color: { argb: GRAY_TEXT } };
 
     // ——— Row 4: Spacer ———
 
     // ——— Row 5: Report Title Banner ———
-    ws.mergeCells('A5:G5');
+    ws.mergeCells('A5:H5');
     const titleCell = ws.getCell('A5');
     titleCell.value = `BILLING & SALES REPORT - ${monthName.toUpperCase()} ${year}`;
     titleCell.font = { ...segoeUI, size: 12, bold: true, color: { argb: WHITE } };
@@ -7313,7 +7319,7 @@ async function generateGSTReport() {
     // ——— Row 6: Spacer ———
 
     // ——— Row 7: Column Headers ———
-    const headers = ['Bill Number', 'Date', 'Customer Name', 'Taxable Value (Rs)', 'CGST (2.5%)', 'SGST (2.5%)', 'Total Amount (Rs)'];
+    const headers = ['Bill Number', 'Date', 'Customer Name', 'Payment Mode', 'Taxable Value (Rs)', 'CGST (2.5%)', 'SGST (2.5%)', 'Total Amount (Rs)'];
     const headerRow = ws.getRow(7);
     headers.forEach((h, i) => {
       const cell = headerRow.getCell(i + 1);
@@ -7329,6 +7335,28 @@ async function generateGSTReport() {
       };
     });
 
+    // Helper for formatting payment mode
+    const formatPaymentMode = (b) => {
+      const method = (b.paymentMethod || '').trim();
+      if (!method || method.toLowerCase() === 'cash') return 'Cash';
+      const lower = method.toLowerCase();
+      if (lower === 'phonepe' || lower === 'upi' || lower.includes('phonepe') || lower.includes('upi')) return 'UPI';
+      if (lower === 'card') return 'Card';
+      if (lower === 'split') {
+        const cash = parseFloat(b.splitCash) || 0;
+        const upi = parseFloat(b.splitPhonepe) || 0;
+        if (cash > 0 && upi > 0) {
+          return `Split (Cash ₹${cash.toFixed(0)} + UPI ₹${upi.toFixed(0)})`;
+        }
+        return 'Split (Cash + UPI)';
+      }
+      return method;
+    };
+
+    // Tracking for summary breakdown
+    let cashTotal = 0, upiTotal = 0, cardTotal = 0, otherTotal = 0;
+    let cashCount = 0, upiCount = 0, cardCount = 0, otherCount = 0;
+
     // ——— Data Rows (Row 8 onwards) ———
     const dataStartRow = 8;
     monthBills.forEach((bill, idx) => {
@@ -7336,6 +7364,30 @@ async function generateGSTReport() {
       const row = ws.getRow(rowNum);
 
       const grandTotal = parseFloat(bill.grandTotal) || 0;
+      const payMode = formatPaymentMode(bill);
+
+      // Accumulate for summary breakdown
+      const rawLower = (bill.paymentMethod || 'cash').toLowerCase();
+      if (rawLower === 'split') {
+        const sCash = parseFloat(bill.splitCash) || 0;
+        const sUpi = parseFloat(bill.splitPhonepe) || 0;
+        cashTotal += sCash;
+        upiTotal += sUpi;
+        if (sCash > 0) cashCount++;
+        if (sUpi > 0) upiCount++;
+      } else if (rawLower === 'cash' || !bill.paymentMethod) {
+        cashTotal += grandTotal;
+        cashCount++;
+      } else if (rawLower === 'phonepe' || rawLower === 'upi' || rawLower.includes('phonepe') || rawLower.includes('upi')) {
+        upiTotal += grandTotal;
+        upiCount++;
+      } else if (rawLower === 'card') {
+        cardTotal += grandTotal;
+        cardCount++;
+      } else {
+        otherTotal += grandTotal;
+        otherCount++;
+      }
 
       // Use stored GST breakdown if available, otherwise reverse-calculate
       let taxableValue, cgstVal, sgstVal;
@@ -7368,36 +7420,42 @@ async function generateGSTReport() {
       cellC.font = { ...segoeUI, size: 10 };
       cellC.alignment = { horizontal: 'left' };
 
-      // D: Taxable Value
+      // D: Payment Mode
       const cellD = row.getCell(4);
-      cellD.value = taxableValue;
+      cellD.value = payMode;
       cellD.font = { ...segoeUI, size: 10 };
-      cellD.numFmt = '#,##0.00';
-      cellD.alignment = { horizontal: 'right' };
+      cellD.alignment = { horizontal: 'center' };
 
-      // E: CGST
+      // E: Taxable Value
       const cellE = row.getCell(5);
-      cellE.value = cgstVal;
+      cellE.value = taxableValue;
       cellE.font = { ...segoeUI, size: 10 };
       cellE.numFmt = '#,##0.00';
       cellE.alignment = { horizontal: 'right' };
 
-      // F: SGST
+      // F: CGST
       const cellF = row.getCell(6);
-      cellF.value = sgstVal;
+      cellF.value = cgstVal;
       cellF.font = { ...segoeUI, size: 10 };
       cellF.numFmt = '#,##0.00';
       cellF.alignment = { horizontal: 'right' };
 
-      // G: Total Amount
+      // G: SGST
       const cellG = row.getCell(7);
-      cellG.value = grandTotal;
+      cellG.value = sgstVal;
       cellG.font = { ...segoeUI, size: 10 };
       cellG.numFmt = '#,##0.00';
       cellG.alignment = { horizontal: 'right' };
 
+      // H: Total Amount
+      const cellH = row.getCell(8);
+      cellH.value = grandTotal;
+      cellH.font = { ...segoeUI, size: 10 };
+      cellH.numFmt = '#,##0.00';
+      cellH.alignment = { horizontal: 'right' };
+
       // Thin side borders on data rows
-      [cellA, cellB, cellC, cellD, cellE, cellF, cellG].forEach(c => {
+      [cellA, cellB, cellC, cellD, cellE, cellF, cellG, cellH].forEach(c => {
         c.border = {
           left: { style: 'thin' },
           right: { style: 'thin' },
@@ -7410,8 +7468,8 @@ async function generateGSTReport() {
     const totalRowNum = dataStartRow + monthBills.length;
     const lastDataRow = totalRowNum - 1;
 
-    // Merge A:C for "GRAND TOTAL" label
-    ws.mergeCells(`A${totalRowNum}:C${totalRowNum}`);
+    // Merge A:D for "GRAND TOTAL" label
+    ws.mergeCells(`A${totalRowNum}:D${totalRowNum}`);
     const totalLabelCell = ws.getCell(`A${totalRowNum}`);
     totalLabelCell.value = 'GRAND TOTAL';
     totalLabelCell.font = { ...segoeUI, size: 11, bold: true };
@@ -7424,8 +7482,8 @@ async function generateGSTReport() {
       right: { style: 'thin' }
     };
 
-    // SUM formula columns D, E, F, G
-    ['D', 'E', 'F', 'G'].forEach(col => {
+    // SUM formula columns E, F, G, H
+    ['E', 'F', 'G', 'H'].forEach(col => {
       const cell = ws.getCell(`${col}${totalRowNum}`);
       cell.value = { formula: `SUM(${col}${dataStartRow}:${col}${lastDataRow})` };
       cell.font = { ...segoeUI, size: 11, bold: true };
@@ -7438,6 +7496,93 @@ async function generateGSTReport() {
         left: { style: 'thin' },
         right: { style: 'thin' }
       };
+    });
+
+    // ——— Payment Mode Summary Section (Below Table) ———
+    const sumStartRow = totalRowNum + 3;
+
+    // Summary Header
+    ws.mergeCells(`C${sumStartRow}:E${sumStartRow}`);
+    const sumHeader = ws.getCell(`C${sumStartRow}`);
+    sumHeader.value = 'PAYMENT MODE BREAKDOWN';
+    sumHeader.font = { ...segoeUI, size: 11, bold: true, color: { argb: WHITE } };
+    sumHeader.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ROYAL_BLUE } };
+    sumHeader.alignment = { horizontal: 'center', vertical: 'middle' };
+
+    // Subheaders
+    const subHeaderRow = ws.getRow(sumStartRow + 1);
+    const subHeaders = [
+      { col: 3, label: 'Payment Mode', align: 'left' },
+      { col: 4, label: 'Bills / Parts', align: 'center' },
+      { col: 5, label: 'Amount (Rs)', align: 'right' }
+    ];
+    subHeaders.forEach(sh => {
+      const cell = subHeaderRow.getCell(sh.col);
+      cell.value = sh.label;
+      cell.font = { ...segoeUI, size: 10, bold: true, color: { argb: WHITE } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: NAVY } };
+      cell.alignment = { horizontal: sh.align, vertical: 'middle' };
+      cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+    });
+
+    // Summary Rows
+    const summaryItems = [
+      { label: '💵 Cash', count: cashCount, amt: cashTotal },
+      { label: '📱 UPI (PhonePe / QR)', count: upiCount, amt: upiTotal },
+      { label: '💳 Card', count: cardCount, amt: cardTotal }
+    ];
+    if (otherTotal > 0) {
+      summaryItems.push({ label: 'Other', count: otherCount, amt: otherTotal });
+    }
+
+    summaryItems.forEach((item, sIdx) => {
+      const sRow = ws.getRow(sumStartRow + 2 + sIdx);
+      const cellMode = sRow.getCell(3);
+      cellMode.value = item.label;
+      cellMode.font = { ...segoeUI, size: 10 };
+      cellMode.alignment = { horizontal: 'left' };
+
+      const cellCount = sRow.getCell(4);
+      cellCount.value = item.count;
+      cellCount.font = { ...segoeUI, size: 10 };
+      cellCount.alignment = { horizontal: 'center' };
+
+      const cellAmt = sRow.getCell(5);
+      cellAmt.value = item.amt;
+      cellAmt.font = { ...segoeUI, size: 10, bold: true };
+      cellAmt.numFmt = '#,##0.00';
+      cellAmt.alignment = { horizontal: 'right' };
+
+      [cellMode, cellCount, cellAmt].forEach(c => {
+        c.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+      });
+    });
+
+    // Summary Total Row
+    const sTotalRow = ws.getRow(sumStartRow + 2 + summaryItems.length);
+    const stLabel = sTotalRow.getCell(3);
+    stLabel.value = 'Total Collected';
+    stLabel.font = { ...segoeUI, size: 10, bold: true };
+    stLabel.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: LIGHT_GRAY } };
+    stLabel.alignment = { horizontal: 'right' };
+
+    const stCount = sTotalRow.getCell(4);
+    stCount.value = monthBills.length;
+    stCount.font = { ...segoeUI, size: 10, bold: true };
+    stCount.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: LIGHT_GRAY } };
+    stCount.alignment = { horizontal: 'center' };
+
+    const stAmt = sTotalRow.getCell(5);
+    const sumRowStart = sumStartRow + 2;
+    const sumRowEnd = sumStartRow + 1 + summaryItems.length;
+    stAmt.value = { formula: `SUM(E${sumRowStart}:E${sumRowEnd})` };
+    stAmt.font = { ...segoeUI, size: 10, bold: true };
+    stAmt.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: LIGHT_GRAY } };
+    stAmt.numFmt = '#,##0.00';
+    stAmt.alignment = { horizontal: 'right' };
+
+    [stLabel, stCount, stAmt].forEach(c => {
+      c.border = { top: { style: 'thin' }, bottom: { style: 'double' }, left: { style: 'thin' }, right: { style: 'thin' } };
     });
 
     // ——— Generate and Download ———
