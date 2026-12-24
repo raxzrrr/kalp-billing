@@ -23,7 +23,9 @@ const STORAGE_KEYS = {
   consignments: 'kalp_consignments',
   auth: 'kalp_auth',
   tailoringCatalog: 'kalp_tailoring_catalog',
-  garmentOptions: 'kalp_garment_options'
+  garmentOptions: 'kalp_garment_options',
+  paymentMethods: 'kalp_payment_methods',
+  inventoryCategories: 'kalp_inventory_categories'
 };
 
 // --- Global Cache for Performance
@@ -763,9 +765,11 @@ window.addEventListener('DOMContentLoaded', async () => {
   migrateAndFixBillPendingAmounts();
   rebuildLedgerCache();
   seedDefaultStaff(); // Ensure default staff exist
-  seedDefaultCatalogs(); // Ensure default tailoring rates & garment options exist
+  seedDefaultCatalogs(); // Ensure default tailoring rates, garment options, payment methods & categories exist
   populateStaffDropdown(); // Populate billing dropdown
   renderGarmentOptionsGrid(); // Populate dynamic garment checkboxes
+  renderPaymentMethodButtons(); // Populate dynamic payment method buttons
+  refreshInventoryCategoryDatalist(); // Populate inventory category autocomplete
   updateStorageMeter();
   handleRoute();
   initDashboardPrivacy();
@@ -935,13 +939,15 @@ function refreshDashboard() {
     // Today's Sales
     if (b.date === today) todaySales += amt;
     
-    // Cash vs Bank Accumulation
+    // Cash vs Bank Accumulation (respects custom payment method buckets)
     if (b.paymentMethod === 'Split') {
       cashTotal += (parseFloat(b.splitCash) || 0);
       bankTotal += (parseFloat(b.splitPhonepe) || 0);
     } else {
-      const isCash = (b.paymentMethod === 'Cash' || !b.paymentMethod);
-      if (isCash) cashTotal += amt;
+      const bucket = typeof getPaymentMethodBucket === 'function'
+        ? getPaymentMethodBucket(b.paymentMethod)
+        : ((b.paymentMethod === 'Cash' || !b.paymentMethod) ? 'cash' : 'bank');
+      if (bucket === 'cash') cashTotal += amt;
       else bankTotal += amt;
     }
     
@@ -3578,6 +3584,21 @@ const DEFAULT_GARMENT_OPTIONS = [
   { id: 'g_9', name: 'Indo Western', active: true }
 ];
 
+const DEFAULT_PAYMENT_METHODS = [
+  { id: 'pm_cash', name: 'Cash', icon: '💵', type: 'cash', active: true },
+  { id: 'pm_phonepe', name: 'PhonePe', icon: '📱', type: 'bank', active: true },
+  { id: 'pm_card', name: 'Card', icon: '💳', type: 'bank', active: true },
+  { id: 'pm_split', name: 'Split', icon: '🔀', type: 'split', active: true }
+];
+
+const DEFAULT_INVENTORY_CATEGORIES = [
+  { id: 'cat_1', name: 'Fabric', active: true },
+  { id: 'cat_2', name: 'Suiting', active: true },
+  { id: 'cat_3', name: 'Shirting', active: true },
+  { id: 'cat_4', name: 'Ethnic', active: true },
+  { id: 'cat_5', name: 'Accessories', active: true }
+];
+
 // Backward-compatible map reference
 const TAILORING_CATALOG = DEFAULT_TAILORING_ITEMS.reduce((acc, it) => { acc[it.name] = it.rate; return acc; }, {});
 
@@ -3590,6 +3611,90 @@ function seedDefaultCatalogs() {
   if (!Array.isArray(existingGarments) || existingGarments.length === 0) {
     setData(STORAGE_KEYS.garmentOptions, DEFAULT_GARMENT_OPTIONS.map(g => ({ ...g })));
   }
+  const existingPM = getData(STORAGE_KEYS.paymentMethods);
+  if (!Array.isArray(existingPM) || existingPM.length === 0) {
+    setData(STORAGE_KEYS.paymentMethods, DEFAULT_PAYMENT_METHODS.map(p => ({ ...p })));
+  }
+  const existingCats = getData(STORAGE_KEYS.inventoryCategories);
+  if (!Array.isArray(existingCats) || existingCats.length === 0) {
+    // Seed from existing inventory categories (deduplicated case-insensitively)
+    const inv = getData(STORAGE_KEYS.inventory) || [];
+    const seen = new Set();
+    const seeded = [];
+    inv.forEach(item => {
+      const cat = String(item?.category || '').trim();
+      if (cat && !seen.has(cat.toLowerCase())) {
+        seen.add(cat.toLowerCase());
+        seeded.push({ id: 'cat_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5), name: cat, active: true });
+      }
+    });
+    const finalCats = seeded.length > 0 ? seeded : DEFAULT_INVENTORY_CATEGORIES.map(c => ({ ...c }));
+    setData(STORAGE_KEYS.inventoryCategories, finalCats);
+  }
+}
+
+function getPaymentMethods() {
+  const data = getData(STORAGE_KEYS.paymentMethods);
+  if (Array.isArray(data) && data.length > 0) return data;
+  return DEFAULT_PAYMENT_METHODS.map(p => ({ ...p }));
+}
+
+function getPaymentMethodBucket(methodName) {
+  const m = String(methodName || '').trim();
+  if (!m) return 'cash';
+  const found = getPaymentMethods().find(p => p.name.toLowerCase() === m.toLowerCase());
+  if (found) return found.type === 'cash' ? 'cash' : 'bank';
+  return m.toLowerCase() === 'cash' ? 'cash' : 'bank';
+}
+
+function renderPaymentMethodButtons(selectedMethod = null) {
+  const wrap = document.getElementById('payment-method-toggle');
+  if (!wrap) return;
+  const currentVal = selectedMethod !== null
+    ? selectedMethod
+    : (document.getElementById('bill-payment-method')?.value || '');
+
+  const activeMethods = getPaymentMethods().filter(p => p && p.name && p.active !== false);
+  const toRender = [...activeMethods];
+
+  // Keep historical/disabled method visible while editing an old bill
+  if (currentVal && !toRender.some(p => p.name === currentVal)) {
+    toRender.push({ id: 'pm_legacy', name: currentVal, icon: '💰', type: 'bank', active: true });
+  }
+
+  wrap.innerHTML = toRender.map(pm => {
+    const label = pm.name === 'Split' ? 'Split (Cash + PhonePe)' : pm.name;
+    const isActive = currentVal === pm.name;
+    return `<button type="button" class="btn btn-outline btn-sm ${isActive ? 'active' : ''}" data-method="${esc(pm.name)}" onclick="setPaymentMethod('${esc(pm.name).replace(/'/g, "\\'")}', true)">${esc(pm.icon || '💳')} ${esc(label)}</button>`;
+  }).join('');
+}
+
+function getInventoryCategories() {
+  const data = getData(STORAGE_KEYS.inventoryCategories);
+  if (Array.isArray(data) && data.length > 0) return data;
+  return DEFAULT_INVENTORY_CATEGORIES.map(c => ({ ...c }));
+}
+
+function refreshInventoryCategoryDatalist() {
+  const dl = document.getElementById('inventory-category-datalist');
+  if (!dl) return;
+  const active = getInventoryCategories().filter(c => c && c.name && c.active !== false);
+  dl.innerHTML = active.map(c => `<option value="${esc(c.name)}"></option>`).join('');
+}
+
+function ensureInventoryCategorySaved(categoryName) {
+  const cat = String(categoryName || '').trim();
+  if (!cat) return '';
+  const list = getInventoryCategories();
+  const existing = list.find(c => c.name.toLowerCase() === cat.toLowerCase());
+  if (existing) {
+    // Normalize casing to canonical saved category name (prevents "Shirt" vs "shirt" dupes)
+    return existing.name;
+  }
+  list.push({ id: 'cat_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5), name: cat, active: true });
+  setData(STORAGE_KEYS.inventoryCategories, list);
+  refreshInventoryCategoryDatalist();
+  return cat;
 }
 
 function getTailoringCatalog() {
@@ -3733,6 +3838,164 @@ function renderCatalogSettingsPage() {
       `).join('');
     }
   }
+
+  // Render Payment Methods table
+  const pmBody = document.getElementById('catalog-payments-tbody');
+  if (pmBody) {
+    const pmList = getPaymentMethods();
+    if (pmList.length === 0) {
+      pmBody.innerHTML = '<tr><td colspan="5" class="ta-c" style="padding:16px;color:var(--text-muted);">No payment methods yet.</td></tr>';
+    } else {
+      pmBody.innerHTML = pmList.map((pm, idx) => {
+        const isSplit = pm.name === 'Split' || pm.type === 'split';
+        return `
+          <tr data-pm-id="${esc(pm.id)}">
+            <td><input type="text" class="form-input input-sm" id="pm-icon-${idx}" value="${esc(pm.icon || '💳')}" maxlength="4" style="width:42px;text-align:center;"></td>
+            <td><input type="text" class="form-input input-sm" id="pm-name-${idx}" value="${esc(pm.name)}" ${isSplit ? 'readonly title="Split identifier is reserved"' : ''}></td>
+            <td>
+              <select class="form-input input-sm" id="pm-type-${idx}" ${isSplit ? 'disabled' : ''}>
+                <option value="cash" ${pm.type === 'cash' ? 'selected' : ''}>Cash</option>
+                <option value="bank" ${pm.type === 'bank' ? 'selected' : ''}>Bank / Digital</option>
+                ${isSplit ? '<option value="split" selected>Split</option>' : ''}
+              </select>
+            </td>
+            <td style="text-align:center;"><input type="checkbox" id="pm-active-${idx}" ${pm.active !== false ? 'checked' : ''} onchange="savePaymentMethodRow(${idx})" style="width:16px;height:16px;cursor:pointer;"></td>
+            <td style="text-align:center;white-space:nowrap;">
+              <button type="button" class="btn-icon btn-edit" onclick="savePaymentMethodRow(${idx})" title="Save changes">💾</button>
+              ${isSplit ? '' : `<button type="button" class="btn-icon btn-delete" onclick="deletePaymentMethodRow(${idx})" title="Delete method">🗑️</button>`}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+  }
+
+  // Render Inventory Categories table
+  const catBody = document.getElementById('catalog-categories-tbody');
+  if (catBody) {
+    const catList = getInventoryCategories();
+    if (catList.length === 0) {
+      catBody.innerHTML = '<tr><td colspan="3" class="ta-c" style="padding:16px;color:var(--text-muted);">No categories yet.</td></tr>';
+    } else {
+      catBody.innerHTML = catList.map((c, idx) => `
+        <tr data-cat-id="${esc(c.id)}">
+          <td><input type="text" class="form-input input-sm" id="cat-name-${idx}" value="${esc(c.name)}"></td>
+          <td style="text-align:center;"><input type="checkbox" id="cat-active-${idx}" ${c.active !== false ? 'checked' : ''} onchange="saveInventoryCategoryRow(${idx})" style="width:16px;height:16px;cursor:pointer;"></td>
+          <td style="text-align:center;white-space:nowrap;">
+            <button type="button" class="btn-icon btn-edit" onclick="saveInventoryCategoryRow(${idx})" title="Save changes">💾</button>
+            <button type="button" class="btn-icon btn-delete" onclick="deleteInventoryCategoryRow(${idx})" title="Delete category">🗑️</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+  }
+}
+
+// --- Payment Methods CRUD ---
+function addPaymentMethodItem(event) {
+  event.preventDefault();
+  const name = (document.getElementById('cat-pm-name')?.value || '').trim();
+  const type = document.getElementById('cat-pm-type')?.value || 'bank';
+  const icon = (document.getElementById('cat-pm-icon')?.value || '💳').trim() || '💳';
+  if (!name) return;
+
+  const list = getPaymentMethods();
+  if (list.some(p => p.name.toLowerCase() === name.toLowerCase())) {
+    showToast(`"${name}" already exists.`, 'warning');
+    return;
+  }
+  list.push({ id: 'pm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5), name, icon, type, active: true });
+  setData(STORAGE_KEYS.paymentMethods, list);
+  document.getElementById('cat-pm-name').value = '';
+  renderCatalogSettingsPage();
+  renderPaymentMethodButtons();
+  showToast(`Added payment method "${name}"!`, 'success');
+}
+
+function savePaymentMethodRow(idx) {
+  const list = getPaymentMethods();
+  if (!list[idx]) return;
+  const isSplit = list[idx].name === 'Split' || list[idx].type === 'split';
+  const name = isSplit ? list[idx].name : (document.getElementById(`pm-name-${idx}`)?.value || '').trim();
+  const icon = (document.getElementById(`pm-icon-${idx}`)?.value || '💳').trim() || '💳';
+  const type = isSplit ? 'split' : (document.getElementById(`pm-type-${idx}`)?.value || 'bank');
+  const active = Boolean(document.getElementById(`pm-active-${idx}`)?.checked);
+  if (!name) { showToast('Method name cannot be empty', 'error'); return; }
+  list[idx] = { ...list[idx], name, icon, type, active };
+  setData(STORAGE_KEYS.paymentMethods, list);
+  renderPaymentMethodButtons();
+  showToast(`Updated "${name}"!`, 'success');
+}
+
+function deletePaymentMethodRow(idx) {
+  const list = getPaymentMethods();
+  const item = list[idx];
+  if (!item || item.type === 'split') return;
+  if (!confirm(`Delete payment method "${item.name}"? (Old bills will not be affected.)`)) return;
+  list.splice(idx, 1);
+  setData(STORAGE_KEYS.paymentMethods, list);
+  renderCatalogSettingsPage();
+  renderPaymentMethodButtons();
+  showToast(`Removed "${item.name}"`, 'warning');
+}
+
+function resetPaymentMethodsDefaults() {
+  if (!confirm('Reset payment methods to defaults (Cash, PhonePe, Card, Split)?')) return;
+  setData(STORAGE_KEYS.paymentMethods, DEFAULT_PAYMENT_METHODS.map(p => ({ ...p })));
+  renderCatalogSettingsPage();
+  renderPaymentMethodButtons();
+  showToast('Payment methods reset to defaults!', 'success');
+}
+
+// --- Inventory Categories CRUD ---
+function addInventoryCategoryItem(event) {
+  event.preventDefault();
+  const name = (document.getElementById('cat-inv-name')?.value || '').trim();
+  if (!name) return;
+
+  const list = getInventoryCategories();
+  if (list.some(c => c.name.toLowerCase() === name.toLowerCase())) {
+    showToast(`Category "${name}" already exists.`, 'warning');
+    return;
+  }
+  list.push({ id: 'cat_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5), name, active: true });
+  setData(STORAGE_KEYS.inventoryCategories, list);
+  document.getElementById('cat-inv-name').value = '';
+  renderCatalogSettingsPage();
+  refreshInventoryCategoryDatalist();
+  showToast(`Added category "${name}"!`, 'success');
+}
+
+function saveInventoryCategoryRow(idx) {
+  const list = getInventoryCategories();
+  if (!list[idx]) return;
+  const name = (document.getElementById(`cat-name-${idx}`)?.value || '').trim();
+  const active = Boolean(document.getElementById(`cat-active-${idx}`)?.checked);
+  if (!name) { showToast('Category name cannot be empty', 'error'); return; }
+  list[idx] = { ...list[idx], name, active };
+  setData(STORAGE_KEYS.inventoryCategories, list);
+  refreshInventoryCategoryDatalist();
+  showToast(`Updated category "${name}"!`, 'success');
+}
+
+function deleteInventoryCategoryRow(idx) {
+  const list = getInventoryCategories();
+  const item = list[idx];
+  if (!item) return;
+  if (!confirm(`Delete category "${item.name}"? (Existing inventory items keep their saved category.)`)) return;
+  list.splice(idx, 1);
+  setData(STORAGE_KEYS.inventoryCategories, list);
+  renderCatalogSettingsPage();
+  refreshInventoryCategoryDatalist();
+  showToast(`Removed category "${item.name}"`, 'warning');
+}
+
+function resetInventoryCategoriesDefaults() {
+  if (!confirm('Reset inventory categories to defaults?')) return;
+  setData(STORAGE_KEYS.inventoryCategories, DEFAULT_INVENTORY_CATEGORIES.map(c => ({ ...c })));
+  renderCatalogSettingsPage();
+  refreshInventoryCategoryDatalist();
+  showToast('Inventory categories reset to defaults!', 'success');
 }
 
 function addTailoringCatalogItem(event) {
@@ -4041,6 +4304,7 @@ function setGstMode(mode) {
 
 function setPaymentMethod(method, autoFocus = false) {
   document.getElementById('bill-payment-method').value = method;
+  renderPaymentMethodButtons(method);
   document.querySelectorAll('#payment-method-toggle button').forEach(btn => {
     btn.classList.toggle('active', btn.getAttribute('data-method') === method);
   });
@@ -4968,7 +5232,7 @@ function resetBillForm() {
   if (document.getElementById('bill-advance-paid')) document.getElementById('bill-advance-paid').value = '';
   document.getElementById('bill-discount-percent').value = '';
   document.getElementById('bill-payment-method').value = '';
-  document.querySelectorAll('#payment-method-toggle button').forEach(btn => btn.classList.remove('active'));
+  renderPaymentMethodButtons('');
   const splitFields = document.getElementById('split-payment-fields');
   if (splitFields) splitFields.style.display = 'none';
   const noDeliveryCb = document.getElementById('bill-no-delivery');
@@ -5135,6 +5399,7 @@ function openInventoryModal(editId = null) {
   const modal = document.getElementById('inventory-modal');
   const title = document.getElementById('modal-title');
   const saveBtn = document.getElementById('modal-save-btn');
+  refreshInventoryCategoryDatalist();
 
   if (editId) {
     const inv = getData(STORAGE_KEYS.inventory);
@@ -5167,7 +5432,8 @@ function closeInventoryModal() {
 
 function saveInventoryItem() {
   const name = document.getElementById('modal-item-name').value.trim();
-  const category = document.getElementById('modal-item-category').value.trim();
+  const rawCategory = document.getElementById('modal-item-category').value.trim();
+  const category = ensureInventoryCategorySaved(rawCategory);
   const price = parseFloat(document.getElementById('modal-item-price').value) || 0;
   const stock = parseFloat(document.getElementById('modal-item-stock').value) || 0;
   const editId = document.getElementById('edit-item-id').value;

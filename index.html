@@ -89,8 +89,8 @@
         <span class="nav-text">Shop Details</span>
       </a>
       <a href="#catalog" class="nav-item" data-page="catalog" id="nav-catalog">
-        <span class="nav-icon">✂️</span>
-        <span class="nav-text">Tailoring &amp; Garments</span>
+        <span class="nav-icon">🧩</span>
+        <span class="nav-text">Catalog &amp; Presets</span>
       </a>
       <a href="#security" class="nav-item" data-page="security" id="nav-security">
         <span class="nav-icon">🔐</span>
@@ -374,12 +374,12 @@
             </div>
             <div class="form-row" style="margin-top:14px; gap: 16px;">
               <div class="form-group" style="flex:1; margin-bottom: 0;">
-                <label class="form-label">💸 Payment Method</label>
-                <div class="payment-method-toggle" id="payment-method-toggle" style="display:flex;gap:8px;">
-                  <button class="btn btn-outline btn-sm" data-method="Cash" onclick="setPaymentMethod('Cash', true)">💵 Cash</button>
-                  <button class="btn btn-outline btn-sm" data-method="PhonePe" onclick="setPaymentMethod('PhonePe', true)">📱 PhonePe</button>
-                  <button class="btn btn-outline btn-sm" data-method="Card" onclick="setPaymentMethod('Card', true)">💳 Card</button>
-                  <button class="btn btn-outline btn-sm" data-method="Split" onclick="setPaymentMethod('Split', true)">🔀 Split (Cash + PhonePe)</button>
+                <label class="form-label" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span>💸 Payment Method</span>
+                  <a href="#catalog" style="font-size:0.72rem;font-weight:600;color:var(--accent-primary);text-decoration:none;text-transform:none;letter-spacing:0;">⚙️ Manage methods</a>
+                </label>
+                <div class="payment-method-toggle" id="payment-method-toggle" style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <!-- Dynamically rendered from kalp_payment_methods -->
                 </div>
                 <input type="hidden" id="bill-payment-method" value="">
                 
@@ -1225,12 +1225,12 @@
       </div>
     </section>
 
-    <!-- ===== TAILORING & GARMENTS CATALOG SETTINGS ===== -->
+    <!-- ===== CATALOG & PRESETS SETTINGS ===== -->
     <section class="page-section" id="page-catalog">
       <div class="page-header">
         <div>
-          <h1 class="page-title">Tailoring &amp; Garments</h1>
-          <p class="page-subtitle">Add, edit, hide, or remove tailoring rates and garment options without changing code (synced across devices)</p>
+          <h1 class="page-title">Catalog &amp; Presets</h1>
+          <p class="page-subtitle">Manage tailoring rates, garment options, payment methods, and inventory categories without changing code (synced across devices)</p>
         </div>
         <div class="page-actions">
           <button class="btn btn-outline" onclick="navigateTo('billing')">🧾 Back to Billing</button>
@@ -1287,6 +1287,63 @@
               </table>
             </div>
             <p style="font-size:0.75rem;color:var(--text-muted);margin-top:10px;">Tip: Deleting or renaming options here never changes old saved bills.</p>
+          </div>
+
+          <!-- Payment Methods -->
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:8px;flex-wrap:wrap;">
+              <h3 class="section-title" style="margin:0;">💸 Payment Methods</h3>
+              <button class="btn btn-ghost btn-sm" onclick="resetPaymentMethodsDefaults()">↺ Reset Defaults</button>
+            </div>
+            <form onsubmit="addPaymentMethodItem(event)" style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
+              <input type="text" class="form-input input-sm" id="cat-pm-name" placeholder="Method (e.g. GPay, Bank Transfer)" style="flex:2;min-width:140px;" required>
+              <select class="form-input input-sm" id="cat-pm-type" style="flex:1;min-width:95px;">
+                <option value="bank">Bank / Digital</option>
+                <option value="cash">Cash</option>
+              </select>
+              <input type="text" class="form-input input-sm" id="cat-pm-icon" placeholder="Icon" value="💳" maxlength="4" style="width:52px;text-align:center;">
+              <button type="submit" class="btn btn-primary btn-sm">+ Add</button>
+            </form>
+            <div style="max-height:360px;overflow-y:auto;border:1px solid var(--border-color);border-radius:var(--radius-sm);">
+              <table class="data-table" style="box-shadow:none;margin:0;width:100%;">
+                <thead style="position:sticky;top:0;z-index:2;background:var(--bg-secondary);">
+                  <tr>
+                    <th style="width:48px;">Icon</th>
+                    <th>Method Name</th>
+                    <th style="width:110px;">Bucket</th>
+                    <th style="width:60px;text-align:center;">Active</th>
+                    <th style="width:80px;text-align:center;">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="catalog-payments-tbody"></tbody>
+              </table>
+            </div>
+            <p style="font-size:0.75rem;color:var(--text-muted);margin-top:10px;">Tip: Bucket controls whether bills count toward <strong>Cash in Hand</strong> or <strong>Bank Balance</strong> on the Dashboard.</p>
+          </div>
+
+          <!-- Inventory Categories -->
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:8px;flex-wrap:wrap;">
+              <h3 class="section-title" style="margin:0;">📦 Inventory Categories</h3>
+              <button class="btn btn-ghost btn-sm" onclick="resetInventoryCategoriesDefaults()">↺ Reset Defaults</button>
+            </div>
+            <form onsubmit="addInventoryCategoryItem(event)" style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
+              <input type="text" class="form-input input-sm" id="cat-inv-name" placeholder="Category (e.g. Suiting, Linen, Ethnic)" style="flex:1;min-width:160px;" required>
+              <button type="submit" class="btn btn-primary btn-sm">+ Add Category</button>
+            </form>
+            <div style="max-height:360px;overflow-y:auto;border:1px solid var(--border-color);border-radius:var(--radius-sm);">
+              <table class="data-table" style="box-shadow:none;margin:0;width:100%;">
+                <thead style="position:sticky;top:0;z-index:2;background:var(--bg-secondary);">
+                  <tr>
+                    <th>Category Name</th>
+                    <th style="width:65px;text-align:center;">Active</th>
+                    <th style="width:82px;text-align:center;">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="catalog-categories-tbody"></tbody>
+              </table>
+            </div>
+            <p style="font-size:0.75rem;color:var(--text-muted);margin-top:10px;">Tip: Prevents typos (like <em>Shirt</em> vs <em>shirt</em>). You can also add custom categories right inside the Inventory modal.</p>
           </div>
         </div>
       </div>
@@ -1470,8 +1527,12 @@
         <input type="text" class="form-input" id="modal-item-name" placeholder="Enter item name">
       </div>
       <div class="form-group">
-        <label class="form-label">Category</label>
-        <input type="text" class="form-input" id="modal-item-category" placeholder="Enter category">
+        <label class="form-label" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <span>Category</span>
+          <a href="#catalog" onclick="closeInventoryModal()" style="font-size:0.72rem;font-weight:600;color:var(--accent-primary);text-decoration:none;text-transform:none;letter-spacing:0;">⚙️ Manage</a>
+        </label>
+        <input type="text" class="form-input" id="modal-item-category" list="inventory-category-datalist" placeholder="Select or type category" autocomplete="off">
+        <datalist id="inventory-category-datalist"></datalist>
       </div>
       <div class="form-row">
         <div class="form-group">
@@ -1923,7 +1984,7 @@
   </div>
 </div>
 
-<script src="app.js?v=4.1.0"></script>
+<script src="app.js?v=4.1.1"></script>
 <script>
   // PWA Service Worker Registration
   if ('serviceWorker' in navigator) {
