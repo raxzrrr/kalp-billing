@@ -776,6 +776,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   handleRoute();
   initDashboardPrivacy();
   checkLoginStatusOnLoad();
+  if (typeof resetScreensaverIdleTimer === 'function') resetScreensaverIdleTimer();
 });
 
 document.querySelectorAll('.nav-item').forEach(item => {
@@ -6466,7 +6467,11 @@ function getScreensaverTimeoutMinutes() {
     const raw = appCache[STORAGE_KEYS.screensaverTimeout] ?? localStorage.getItem(STORAGE_KEYS.screensaverTimeout);
     if (raw === null || raw === undefined || raw === '') return 3;
     const num = parseFloat(String(raw).replace(/"/g, ''));
-    if (!isNaN(num) && num >= 0) return num;
+    if (!isNaN(num)) {
+      if (num === 0) return 0; // Explicitly disabled
+      if (num >= 0.5) return num; // Guard against accidental tiny values (< 30s)
+      return 3;
+    }
   } catch (e) { /* fallback */ }
   return 3; // Default auto-screensaver timeout: 3 minutes
 }
