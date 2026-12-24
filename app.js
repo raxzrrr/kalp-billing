@@ -4196,11 +4196,7 @@ function renderFrontBillPageHTML(bill, shop) {
           <div style="margin-top:2px;"><span style="color:#555;">Date:</span> <strong>${dateStr}</strong></div>
           ${(() => {
             const c = getBillCreatedDate(bill);
-            const e = getBillEditedDate(bill);
-            let html = '';
-            if (c) html += `<div style="margin-top:2px;"><span style="color:#555;">Time:</span> <strong>${formatISTTime(c)} IST</strong></div>`;
-            if (e) html += `<div style="margin-top:2px;font-size:9.5px;color:#555;">Edited: <strong>${formatISTDateTime(e)} IST</strong></div>`;
-            return html;
+            return c ? `<div style="margin-top:2px;"><span style="color:#555;">Time:</span> <strong>${formatISTTime(c)} IST</strong></div>` : '';
           })()}
           ${bill.noDelivery || !bill.deliveryDate ? '' : `<div style="margin-top:2px;"><span style="color:#555;">Delivery:</span> <strong>${formatDate(bill.deliveryDate)}</strong></div>`}
         </div>
@@ -4431,11 +4427,7 @@ function renderBackBillPageHTML(bill, shop) {
           <div><span style="color:#555;">Order Date:</span> <strong>${dateStr}</strong></div>
           ${(() => {
             const c = getBillCreatedDate(bill);
-            const e = getBillEditedDate(bill);
-            let html = '';
-            if (c) html += `<div style="margin-top:2px;"><span style="color:#555;">Time:</span> <strong>${formatISTTime(c)} IST</strong></div>`;
-            if (e) html += `<div style="margin-top:2px;font-size:9.5px;color:#555;">Edited: <strong>${formatISTDateTime(e)} IST</strong></div>`;
-            return html;
+            return c ? `<div style="margin-top:2px;"><span style="color:#555;">Time:</span> <strong>${formatISTTime(c)} IST</strong></div>` : '';
           })()}
           <div style="margin-top:2px;color:#b91c1c;font-weight:700;"><span style="color:#555;">Delivery Due:</span> ${deliveryStr}</div>
         </div>
