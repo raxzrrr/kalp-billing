@@ -6462,7 +6462,7 @@ function getScreensaverUnlockKey() {
     const cleaned = String(raw || '').replace(/['"\s]/g, '').toLowerCase();
     if (/^[a-z0-9]$/.test(cleaned)) return cleaned;
   } catch (e) { /* fallback */ }
-  return 'u'; // Default unlock shortcut: Alt + U
+  return 'k'; // Default unlock shortcut: Alt + K (Option + K on Mac — avoids macOS dead keys like U/E/I/N)
 }
 
 function saveScreensaverShortcut(event) {
@@ -6475,7 +6475,11 @@ function saveScreensaverShortcut(event) {
   }
   setData(STORAGE_KEYS.screensaverKey, key);
   if (el) el.value = key.toUpperCase();
-  showToast(`Screensaver unlock shortcut updated to Alt + ${key.toUpperCase()}!`, 'success');
+  if (['e', 'i', 'n', 'u'].includes(key)) {
+    showToast(`Saved Alt + ${key.toUpperCase()} — note: Option+${key.toUpperCase()} is an accent dead key on Mac, so K/X/J work best.`, 'warning');
+  } else {
+    showToast(`Screensaver unlock shortcut updated to Alt + ${key.toUpperCase()}!`, 'success');
+  }
 }
 
 function updateScreensaverClock() {
