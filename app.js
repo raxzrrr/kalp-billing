@@ -1700,6 +1700,8 @@ function editBill(idOrBill) {
   // Outfit Details
   const instructionsEl = document.getElementById('bill-outfit-instructions');
   if (instructionsEl) instructionsEl.value = bill.outfitInstructions || '';
+  const internalNotesEl = document.getElementById('bill-internal-notes');
+  if (internalNotesEl) internalNotesEl.value = bill.internalNotes || '';
   const selectedOptions = bill.outfitOptions || [];
   const savedQuantities = bill.outfitQuantities || {};
   document.querySelectorAll('.outfit-checkbox').forEach(cb => {
@@ -1943,8 +1945,19 @@ function openBillPreviewModal(idOrBill) {
 
   const frontHTML = renderFrontBillPageHTML(bill, shop);
   const backHTML = renderBackBillPageHTML(bill, shop);
+  const internalNotesText = String(bill.internalNotes || '').trim();
+  const internalNotesCardHTML = internalNotesText ? `
+    <div class="internal-notes-preview-card" style="background:#fffbeb;border:1.5px solid #f59e0b;border-left:5px solid #d97706;border-radius:10px;padding:12px 16px;margin-bottom:14px;box-shadow:0 1px 4px rgba(217,119,6,0.12);">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+        <span style="font-weight:700;font-size:0.82rem;color:#92400e;text-transform:uppercase;letter-spacing:0.4px;">🔒 Internal Notes &amp; Remarks</span>
+        <span style="font-size:0.7rem;font-weight:600;color:#b45309;background:#fef3c7;padding:2px 8px;border-radius:10px;">Internal Only — Not Printed on Bill / PDF</span>
+      </div>
+      <div style="font-size:0.9rem;color:#451a03;white-space:pre-wrap;line-height:1.45;">${esc(internalNotesText)}</div>
+    </div>
+  ` : '';
 
   body.innerHTML = `
+    ${internalNotesCardHTML}
     <div class="bill-preview-paper-container">
       <div class="bill-preview-page-card">
         <div class="bill-preview-page-header">
@@ -3778,6 +3791,7 @@ function saveAndPrintBill(printSide = 'both') {
   const advancePaid = parseFloat(document.getElementById('bill-advance-paid')?.value) || 0;
 
   const outfitInstructions = document.getElementById('bill-outfit-instructions') ? document.getElementById('bill-outfit-instructions').value.trim() : '';
+  const internalNotes = document.getElementById('bill-internal-notes') ? document.getElementById('bill-internal-notes').value.trim() : '';
   // Collect checked garments with optional quantities
   const outfitOptions = [];
   const outfitQuantities = {};
@@ -3955,6 +3969,7 @@ function saveAndPrintBill(printSide = 'both') {
         tailorDiscount,
         tailorPriority,
         outfitInstructions: outfitInstructions,
+        internalNotes: internalNotes,
         outfitOptions: outfitOptions,
         outfitQuantities: outfitQuantities,
         staffId: selectedStaffId,
@@ -4071,6 +4086,7 @@ function saveAndPrintBill(printSide = 'both') {
       tailorDiscount,
       tailorPriority,
       outfitInstructions: outfitInstructions,
+      internalNotes: internalNotes,
       outfitOptions: outfitOptions,
       outfitQuantities: outfitQuantities,
       staffId: selectedStaffId,
@@ -4645,6 +4661,8 @@ function resetBillForm() {
 
   const instructionsEl = document.getElementById('bill-outfit-instructions');
   if (instructionsEl) instructionsEl.value = '';
+  const internalNotesEl = document.getElementById('bill-internal-notes');
+  if (internalNotesEl) internalNotesEl.value = '';
   document.querySelectorAll('.outfit-checkbox').forEach(cb => {
     cb.checked = false;
     const row = cb.closest('.outfit-item-row');
