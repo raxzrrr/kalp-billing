@@ -1,5 +1,5 @@
 // KALP PWA Service Worker
-const CACHE_NAME = 'kalp-pwa-v17';
+const CACHE_NAME = 'kalp-pwa-v18';
 
 const STATIC_ASSETS = [
   './',

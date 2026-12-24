@@ -26,7 +26,8 @@ const STORAGE_KEYS = {
   garmentOptions: 'kalp_garment_options',
   paymentMethods: 'kalp_payment_methods',
   inventoryCategories: 'kalp_inventory_categories',
-  screensaverKey: 'kalp_screensaver_key'
+  screensaverKey: 'kalp_screensaver_key',
+  screensaverTimeout: 'kalp_screensaver_timeout'
 };
 
 // --- Global Cache for Performance
@@ -6436,6 +6437,8 @@ function loadSecuritySettings() {
 
   const ssKeyEl = document.getElementById('sec-screensaver-key');
   if (ssKeyEl) ssKeyEl.value = getScreensaverUnlockKey().toUpperCase();
+  const ssTimeoutEl = document.getElementById('sec-screensaver-timeout');
+  if (ssTimeoutEl) ssTimeoutEl.value = getScreensaverTimeoutMinutes();
 }
 
 // ===================================================================
@@ -6454,7 +6457,49 @@ const SCREENSAVER_COLORS = [
 let ssActive = false;
 let ssRafId = null;
 let ssClockInterval = null;
+let ssIdleTimer = null;
+let ssLastActivity = Date.now();
 let ssX = 120, ssY = 120, ssVx = 1.65, ssVy = 1.35, ssColorIdx = 0;
+
+function getScreensaverTimeoutMinutes() {
+  try {
+    const raw = appCache[STORAGE_KEYS.screensaverTimeout] ?? localStorage.getItem(STORAGE_KEYS.screensaverTimeout);
+    if (raw === null || raw === undefined || raw === '') return 3;
+    const num = parseFloat(String(raw).replace(/"/g, ''));
+    if (!isNaN(num) && num >= 0) return num;
+  } catch (e) { /* fallback */ }
+  return 3; // Default auto-screensaver timeout: 3 minutes
+}
+
+function resetScreensaverIdleTimer() {
+  ssLastActivity = Date.now();
+  if (ssIdleTimer) clearTimeout(ssIdleTimer);
+  const mins = getScreensaverTimeoutMinutes();
+  if (!mins || mins <= 0 || ssActive) return;
+
+  ssIdleTimer = setTimeout(() => {
+    const loginOpen = document.getElementById('login-overlay')?.style.display === 'flex';
+    if (!ssActive && !loginOpen && isLoggedIn()) {
+      startScreensaver();
+    }
+  }, mins * 60 * 1000);
+}
+
+// Start idle tracking on user activity (throttled for zero overhead)
+(function initScreensaverIdleWatcher() {
+  let throttleTs = 0;
+  const onActivity = () => {
+    if (ssActive) return;
+    const now = Date.now();
+    if (now - throttleTs < 1000) return;
+    throttleTs = now;
+    resetScreensaverIdleTimer();
+  };
+  ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'wheel', 'pointerdown'].forEach(evt => {
+    window.addEventListener(evt, onActivity, { passive: true });
+  });
+  window.addEventListener('DOMContentLoaded', () => resetScreensaverIdleTimer());
+})();
 
 function getScreensaverUnlockKey() {
   try {
@@ -6475,10 +6520,20 @@ function saveScreensaverShortcut(event) {
   }
   setData(STORAGE_KEYS.screensaverKey, key);
   if (el) el.value = key.toUpperCase();
+
+  const timeoutEl = document.getElementById('sec-screensaver-timeout');
+  if (timeoutEl) {
+    const mins = parseFloat(timeoutEl.value);
+    const cleanMins = (!isNaN(mins) && mins >= 0) ? mins : 3;
+    setData(STORAGE_KEYS.screensaverTimeout, cleanMins);
+    timeoutEl.value = cleanMins;
+    resetScreensaverIdleTimer();
+  }
+
   if (['e', 'i', 'n', 'u'].includes(key)) {
     showToast(`Saved Alt + ${key.toUpperCase()} — note: Option+${key.toUpperCase()} is an accent dead key on Mac, so K/X/J work best.`, 'warning');
   } else {
-    showToast(`Screensaver unlock shortcut updated to Alt + ${key.toUpperCase()}!`, 'success');
+    showToast(`Screensaver settings saved (Unlock: Alt + ${key.toUpperCase()})!`, 'success');
   }
 }
 
@@ -6589,6 +6644,7 @@ function startScreensaver() {
   }
 
   ssActive = true;
+  if (ssIdleTimer) { clearTimeout(ssIdleTimer); ssIdleTimer = null; }
   closeScreensaverUnlockPrompt();
   overlay.style.display = 'block';
   overlay.setAttribute('aria-hidden', 'false');
@@ -6616,6 +6672,7 @@ function stopScreensaver() {
   ssActive = false;
   if (ssRafId) { cancelAnimationFrame(ssRafId); ssRafId = null; }
   if (ssClockInterval) { clearInterval(ssClockInterval); ssClockInterval = null; }
+  resetScreensaverIdleTimer();
   closeScreensaverUnlockPrompt();
   overlay.classList.remove('visible');
   overlay.setAttribute('aria-hidden', 'true');
