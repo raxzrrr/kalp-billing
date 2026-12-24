@@ -134,6 +134,7 @@
         </div>
         <div class="page-actions">
           <button class="btn btn-outline" id="btn-dashboard-privacy" onclick="toggleDashboardPrivacy()" title="Click to blur/unblur sensitive financial figures"><span id="privacy-toggle-icon">👁️</span> <span id="privacy-toggle-label">Privacy</span></button>
+          <button class="btn btn-outline" id="btn-screensaver-toggle" onclick="startScreensaver()" title="Launch brand screensaver (Shortcut: Alt + L)">🖥️ Screensaver</button>
           <input type="file" id="app-data-import" accept=".json" style="display:none" onchange="importAllData(event)">
           <button class="btn btn-secondary" onclick="document.getElementById('app-data-import').click()">📤 Import Data</button>
           <button class="btn btn-success" onclick="exportAllData()">📥 Export Data</button>
@@ -1402,6 +1403,26 @@
           </form>
         </div>
 
+        <div class="card" style="padding: 24px; margin-bottom: 20px;">
+          <h3 class="card-title" style="margin-bottom: 8px; font-size: 1.1rem; display: flex; align-items: center; gap: 8px;">
+            <span>🖥️</span> Screensaver Lock Shortcut
+          </h3>
+          <p class="text-muted" style="font-size: 0.85rem; margin-bottom: 16px;">
+            Press <strong>Alt + L</strong> (Option + L on Mac) from any page to launch the brand screensaver. Set your secret unlock key below (<strong>Alt + Key</strong>) to dismiss it.
+          </p>
+          <form onsubmit="saveScreensaverShortcut(event)" style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;">
+            <div class="form-group" style="margin-bottom:0;max-width:220px;">
+              <label class="form-label" for="sec-screensaver-key">Unlock Key (Alt + ?)</label>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span style="font-weight:700;font-size:0.95rem;color:var(--text-secondary);white-space:nowrap;">Alt +</span>
+                <input type="text" class="form-input" id="sec-screensaver-key" maxlength="1" placeholder="U" style="width:60px;text-align:center;text-transform:uppercase;font-weight:700;" required>
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary">💾 Save Shortcut</button>
+            <button type="button" class="btn btn-outline" onclick="startScreensaver()">🖥️ Test Screensaver</button>
+          </form>
+        </div>
+
         <div class="card" style="padding: 20px; background: rgba(59, 130, 246, 0.04); border: 1px solid rgba(59, 130, 246, 0.2);">
           <div style="display: flex; gap: 14px; align-items: flex-start;">
             <span style="font-size: 1.5rem;">ℹ️</span>
@@ -1984,7 +2005,7 @@
   </div>
 </div>
 
-<script src="app.js?v=4.1.1"></script>
+<script src="app.js?v=4.1.2"></script>
 <script>
   // PWA Service Worker Registration
   if ('serviceWorker' in navigator) {
@@ -2066,6 +2087,48 @@
       <button class="btn btn-secondary" onclick="closeGSTReportModal()">Cancel</button>
       <button class="btn btn-accent" onclick="generateGSTReport()" id="gst-report-download-btn">📥 Download Report</button>
     </div>
+  </div>
+</div>
+
+<!-- ===== DVD-Style Brand Screensaver Overlay ===== -->
+<div id="brand-screensaver" class="screensaver-overlay" style="display: none;" aria-hidden="true">
+  <div class="screensaver-top-bar">
+    <div class="screensaver-pill">🔒 Screen Locked</div>
+    <div class="screensaver-pill" id="screensaver-sync-pill">
+      <span class="screensaver-sync-dot" id="screensaver-sync-dot"></span>
+      <span id="screensaver-sync-text">Cloud Synced</span>
+    </div>
+  </div>
+
+  <div id="screensaver-bouncer" class="screensaver-bouncer">
+    <img id="screensaver-logo-img" src="image.png" alt="Brand Logo" class="screensaver-logo">
+    <div class="screensaver-brand-name" id="screensaver-brand-name">KALP</div>
+    <div class="screensaver-brand-sub">BILLING &amp; INVENTORY</div>
+  </div>
+
+  <div id="screensaver-corner-toast" class="screensaver-corner-toast" style="display:none;">✨ Corner Hit!</div>
+
+  <div class="screensaver-bottom-bar">
+    <div class="screensaver-clock-wrap">
+      <div class="screensaver-clock" id="screensaver-clock">--:--:-- --</div>
+      <div class="screensaver-date" id="screensaver-date">IST • Asia/Kolkata</div>
+    </div>
+    <div class="screensaver-hint">Protected Screen</div>
+    <button type="button" class="screensaver-unlock-btn" onclick="openScreensaverUnlockPrompt()" title="Unlock (for touch devices without Alt key)">🔓</button>
+  </div>
+
+  <!-- Compact unlock prompt for touch/tablet devices -->
+  <div id="screensaver-unlock-modal" class="screensaver-unlock-modal" style="display:none;" onclick="if(event.target===this) closeScreensaverUnlockPrompt()">
+    <form class="screensaver-unlock-card" onsubmit="submitScreensaverUnlock(event)">
+      <div style="font-weight:700;font-size:0.95rem;color:#f8fafc;margin-bottom:4px;">🔒 Unlock Screensaver</div>
+      <div style="font-size:0.78rem;color:#94a3b8;margin-bottom:12px;">Enter your secret unlock key or login password</div>
+      <input type="password" id="screensaver-unlock-input" class="form-input" placeholder="Key or password" autocomplete="off" style="background:#0f172a;color:#fff;border-color:#475569;margin-bottom:8px;">
+      <div id="screensaver-unlock-error" style="display:none;color:#fca5a5;font-size:0.75rem;margin-bottom:8px;">Incorrect key or password</div>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="btn btn-ghost btn-sm" style="flex:1;color:#cbd5e1;" onclick="closeScreensaverUnlockPrompt()">Cancel</button>
+        <button type="submit" class="btn btn-primary btn-sm" style="flex:1;">Unlock</button>
+      </div>
+    </form>
   </div>
 </div>
 

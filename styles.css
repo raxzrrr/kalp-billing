@@ -1674,3 +1674,210 @@ body.printing-bill #bill-professional-print {
 
 
 
+
+/* ===== DVD-Style Brand Screensaver ===== */
+.screensaver-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99998;
+  background: radial-gradient(circle at 50% 45%, #3f4a5a 0%, #27303f 58%, #141b26 100%);
+  overflow: hidden;
+  user-select: none;
+  opacity: 0;
+  transition: opacity 0.28s ease;
+}
+
+.screensaver-overlay.visible {
+  opacity: 1;
+}
+
+.screensaver-bouncer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 196px;
+  padding: 18px 20px 14px;
+  border-radius: 20px;
+  background: rgba(15, 23, 42, 0.58);
+  border: 2px solid #818cf8;
+  box-shadow: 0 0 28px rgba(129, 140, 248, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(8px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  will-change: transform;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+  pointer-events: none;
+}
+
+.screensaver-bouncer.corner-flash {
+  animation: ss-corner-pulse 0.65s ease;
+}
+
+@keyframes ss-corner-pulse {
+  0% { filter: brightness(1); }
+  35% { filter: brightness(1.45); }
+  100% { filter: brightness(1); }
+}
+
+.screensaver-logo {
+  width: 78px;
+  height: 78px;
+  object-fit: contain;
+  border-radius: 14px;
+  background: #ffffff;
+  padding: 6px;
+  margin-bottom: 10px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+}
+
+.screensaver-brand-name {
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: 2.5px;
+  color: #f8fafc;
+  line-height: 1.1;
+}
+
+.screensaver-brand-sub {
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 1.8px;
+  color: #cbd5e1;
+  margin-top: 4px;
+}
+
+.screensaver-top-bar {
+  position: fixed;
+  top: 20px;
+  left: 24px;
+  right: 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  pointer-events: none;
+}
+
+.screensaver-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #e2e8f0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  backdrop-filter: blur(6px);
+}
+
+.screensaver-sync-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.8);
+}
+
+.screensaver-sync-dot.offline {
+  background: #f59e0b;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);
+}
+
+.screensaver-bottom-bar {
+  position: fixed;
+  bottom: 22px;
+  left: 26px;
+  right: 26px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+}
+
+.screensaver-clock-wrap {
+  color: #f1f5f9;
+  pointer-events: none;
+}
+
+.screensaver-clock {
+  font-size: 1.65rem;
+  font-weight: 700;
+  letter-spacing: 1px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.screensaver-date {
+  font-size: 0.78rem;
+  color: #94a3b8;
+  margin-top: 3px;
+  letter-spacing: 0.4px;
+}
+
+.screensaver-hint {
+  font-size: 0.74rem;
+  color: rgba(203, 213, 225, 0.55);
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+.screensaver-unlock-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(15, 23, 42, 0.45);
+  color: rgba(226, 232, 240, 0.7);
+  font-size: 1rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  backdrop-filter: blur(6px);
+}
+
+.screensaver-unlock-btn:hover {
+  background: rgba(51, 65, 85, 0.85);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.screensaver-corner-toast {
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(250, 204, 21, 0.18);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  color: #fef08a;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  pointer-events: none;
+}
+
+.screensaver-unlock-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.62);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100001;
+  backdrop-filter: blur(4px);
+}
+
+.screensaver-unlock-card {
+  width: 90%;
+  max-width: 310px;
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 14px;
+  padding: 20px;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.45);
+}

@@ -25,7 +25,8 @@ const STORAGE_KEYS = {
   tailoringCatalog: 'kalp_tailoring_catalog',
   garmentOptions: 'kalp_garment_options',
   paymentMethods: 'kalp_payment_methods',
-  inventoryCategories: 'kalp_inventory_categories'
+  inventoryCategories: 'kalp_inventory_categories',
+  screensaverKey: 'kalp_screensaver_key'
 };
 
 // --- Global Cache for Performance
@@ -6432,7 +6433,249 @@ function loadSecuritySettings() {
   if (newUserEl) newUserEl.value = creds.username;
   if (newPassEl) newPassEl.value = '';
   if (confPassEl) confPassEl.value = '';
+
+  const ssKeyEl = document.getElementById('sec-screensaver-key');
+  if (ssKeyEl) ssKeyEl.value = getScreensaverUnlockKey().toUpperCase();
 }
+
+// ===================================================================
+// DVD-STYLE BRAND SCREENSAVER (Alt+L to Lock, Alt+<Key> to Unlock)
+// ===================================================================
+
+const SCREENSAVER_COLORS = [
+  { border: '#818cf8', glow: 'rgba(129, 140, 248, 0.42)' }, // Indigo
+  { border: '#34d399', glow: 'rgba(52, 211, 153, 0.42)' },  // Emerald
+  { border: '#fbbf24', glow: 'rgba(251, 191, 36, 0.42)' },  // Gold
+  { border: '#38bdf8', glow: 'rgba(56, 189, 248, 0.42)' },  // Sky
+  { border: '#f472b6', glow: 'rgba(244, 114, 182, 0.42)' }, // Rose
+  { border: '#a78bfa', glow: 'rgba(167, 139, 250, 0.42)' }  // Violet
+];
+
+let ssActive = false;
+let ssRafId = null;
+let ssClockInterval = null;
+let ssX = 120, ssY = 120, ssVx = 1.65, ssVy = 1.35, ssColorIdx = 0;
+
+function getScreensaverUnlockKey() {
+  try {
+    const raw = appCache[STORAGE_KEYS.screensaverKey] ?? localStorage.getItem(STORAGE_KEYS.screensaverKey);
+    const cleaned = String(raw || '').replace(/['"\s]/g, '').toLowerCase();
+    if (/^[a-z0-9]$/.test(cleaned)) return cleaned;
+  } catch (e) { /* fallback */ }
+  return 'u'; // Default unlock shortcut: Alt + U
+}
+
+function saveScreensaverShortcut(event) {
+  if (event) event.preventDefault();
+  const el = document.getElementById('sec-screensaver-key');
+  const key = String(el?.value || '').trim().toLowerCase();
+  if (!/^[a-z0-9]$/.test(key)) {
+    showToast('Unlock key must be a single letter (A-Z) or digit (0-9)', 'error');
+    return;
+  }
+  setData(STORAGE_KEYS.screensaverKey, key);
+  if (el) el.value = key.toUpperCase();
+  showToast(`Screensaver unlock shortcut updated to Alt + ${key.toUpperCase()}!`, 'success');
+}
+
+function updateScreensaverClock() {
+  const clockEl = document.getElementById('screensaver-clock');
+  const dateEl = document.getElementById('screensaver-date');
+  const now = new Date();
+  if (clockEl) {
+    clockEl.textContent = now.toLocaleTimeString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true
+    }).toUpperCase();
+  }
+  if (dateEl) {
+    const dStr = now.toLocaleDateString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      weekday: 'short',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric'
+    });
+    dateEl.textContent = `${dStr} • IST`;
+  }
+  // Sync subtle status indicator
+  const syncDot = document.getElementById('screensaver-sync-dot');
+  const syncTxt = document.getElementById('screensaver-sync-text');
+  if (syncDot && syncTxt) {
+    const online = navigator.onLine;
+    syncDot.classList.toggle('offline', !online);
+    syncTxt.textContent = online ? 'Cloud Synced' : 'Offline';
+  }
+}
+
+function getKeyCharFromCode(e) {
+  if (e.code && e.code.startsWith('Key')) return e.code.slice(3).toLowerCase();
+  if (e.code && e.code.startsWith('Digit')) return e.code.slice(5);
+  return String(e.key || '').toLowerCase();
+}
+
+function applyScreensaverTint(bouncer) {
+  ssColorIdx = (ssColorIdx + 1) % SCREENSAVER_COLORS.length;
+  const c = SCREENSAVER_COLORS[ssColorIdx];
+  bouncer.style.borderColor = c.border;
+  bouncer.style.boxShadow = `0 0 32px ${c.glow}, inset 0 1px 0 rgba(255,255,255,0.14)`;
+}
+
+function animateScreensaver() {
+  if (!ssActive) return;
+  const bouncer = document.getElementById('screensaver-bouncer');
+  if (!bouncer) return;
+
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const bw = bouncer.offsetWidth || 196;
+  const bh = bouncer.offsetHeight || 156;
+  const maxX = Math.max(0, vw - bw);
+  const maxY = Math.max(0, vh - bh);
+
+  ssX += ssVx;
+  ssY += ssVy;
+
+  let hitX = false;
+  let hitY = false;
+
+  if (ssX <= 0) { ssX = 0; ssVx = Math.abs(ssVx); hitX = true; }
+  else if (ssX >= maxX) { ssX = maxX; ssVx = -Math.abs(ssVx); hitX = true; }
+
+  if (ssY <= 0) { ssY = 0; ssVy = Math.abs(ssVy); hitY = true; }
+  else if (ssY >= maxY) { ssY = maxY; ssVy = -Math.abs(ssVy); hitY = true; }
+
+  if (hitX || hitY) {
+    applyScreensaverTint(bouncer);
+    if (hitX && hitY) {
+      bouncer.classList.remove('corner-flash');
+      void bouncer.offsetWidth;
+      bouncer.classList.add('corner-flash');
+      const toast = document.getElementById('screensaver-corner-toast');
+      if (toast) {
+        toast.style.display = 'block';
+        setTimeout(() => { toast.style.display = 'none'; }, 1800);
+      }
+    }
+  }
+
+  bouncer.style.transform = `translate3d(${ssX}px, ${ssY}px, 0)`;
+  ssRafId = requestAnimationFrame(animateScreensaver);
+}
+
+function startScreensaver() {
+  const overlay = document.getElementById('brand-screensaver');
+  const bouncer = document.getElementById('screensaver-bouncer');
+  if (!overlay || !bouncer || ssActive) return;
+
+  // Populate live brand logo & name
+  const shop = getShopDetails();
+  const logoEl = document.getElementById('screensaver-logo-img');
+  const nameEl = document.getElementById('screensaver-brand-name');
+  if (logoEl) {
+    const logoSrc = (shop && shop.logo && shop.logo !== 'none' && shop.logo !== false) ? shop.logo : 'image.png';
+    logoEl.src = logoSrc;
+    logoEl.style.display = 'block';
+  }
+  if (nameEl) {
+    nameEl.textContent = (shop && shop.name) ? shop.name.toUpperCase() : 'KALP';
+  }
+
+  ssActive = true;
+  closeScreensaverUnlockPrompt();
+  overlay.style.display = 'block';
+  overlay.setAttribute('aria-hidden', 'false');
+  requestAnimationFrame(() => overlay.classList.add('visible'));
+
+  // Random starting position inside bounds
+  const bw = bouncer.offsetWidth || 196;
+  const bh = bouncer.offsetHeight || 156;
+  ssX = Math.random() * Math.max(40, window.innerWidth - bw);
+  ssY = Math.random() * Math.max(40, window.innerHeight - bh);
+  ssVx = (Math.random() > 0.5 ? 1 : -1) * 1.65;
+  ssVy = (Math.random() > 0.5 ? 1 : -1) * 1.35;
+
+  updateScreensaverClock();
+  if (ssClockInterval) clearInterval(ssClockInterval);
+  ssClockInterval = setInterval(updateScreensaverClock, 1000);
+
+  if (ssRafId) cancelAnimationFrame(ssRafId);
+  ssRafId = requestAnimationFrame(animateScreensaver);
+}
+
+function stopScreensaver() {
+  const overlay = document.getElementById('brand-screensaver');
+  if (!overlay || !ssActive) return;
+  ssActive = false;
+  if (ssRafId) { cancelAnimationFrame(ssRafId); ssRafId = null; }
+  if (ssClockInterval) { clearInterval(ssClockInterval); ssClockInterval = null; }
+  closeScreensaverUnlockPrompt();
+  overlay.classList.remove('visible');
+  overlay.setAttribute('aria-hidden', 'true');
+  setTimeout(() => { if (!ssActive) overlay.style.display = 'none'; }, 280);
+}
+
+function openScreensaverUnlockPrompt() {
+  const modal = document.getElementById('screensaver-unlock-modal');
+  const input = document.getElementById('screensaver-unlock-input');
+  const err = document.getElementById('screensaver-unlock-error');
+  if (!modal) return;
+  if (err) err.style.display = 'none';
+  if (input) input.value = '';
+  modal.style.display = 'flex';
+  setTimeout(() => { if (input) input.focus(); }, 60);
+}
+
+function closeScreensaverUnlockPrompt() {
+  const modal = document.getElementById('screensaver-unlock-modal');
+  if (modal) modal.style.display = 'none';
+}
+
+function submitScreensaverUnlock(event) {
+  event.preventDefault();
+  const input = document.getElementById('screensaver-unlock-input');
+  const err = document.getElementById('screensaver-unlock-error');
+  const val = String(input?.value || '').trim();
+  const key = getScreensaverUnlockKey();
+  const creds = getAuthCredentials();
+
+  if (val.toLowerCase() === key || val === creds.password) {
+    stopScreensaver();
+  } else {
+    if (err) err.style.display = 'block';
+    if (input) { input.value = ''; input.focus(); }
+  }
+}
+
+// Global Alt+L (lock) & Alt+<UnlockKey> (unlock) — uses e.code so Mac Option+Key works too!
+document.addEventListener('keydown', function(e) {
+  const k = getKeyCharFromCode(e);
+  if (ssActive) {
+    // Allow typing inside touch unlock prompt modal
+    const promptOpen = document.getElementById('screensaver-unlock-modal')?.style.display === 'flex';
+    if (e.altKey && k === getScreensaverUnlockKey()) {
+      e.preventDefault();
+      e.stopPropagation();
+      stopScreensaver();
+      return;
+    }
+    if (!promptOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    return;
+  }
+
+  // Launch screensaver from anywhere with Alt + L (ignore if login overlay is open)
+  const loginOpen = document.getElementById('login-overlay')?.style.display === 'flex';
+  if (!loginOpen && e.altKey && !e.ctrlKey && !e.metaKey && k === 'l') {
+    e.preventDefault();
+    startScreensaver();
+  }
+}, true);
 
 function handleChangeCredentials(event) {
   if (event) event.preventDefault();
