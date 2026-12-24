@@ -1113,7 +1113,7 @@ function synthesizeBillFromOrder(order) {
     outfitOptions: oTailor > 0 ? ['Kurta', 'Pant'] : [],
     outfitQuantities: oTailor > 0 ? { Kurta: 1, Pant: 1 } : {},
     createdAt: order.createdAt || (order.date ? new Date(order.date).toISOString() : new Date(authenticDate).toISOString()),
-    updatedAt: new Date().toISOString()
+    ...(order.updatedAt ? { updatedAt: order.updatedAt } : {})
   };
 }
 
@@ -1190,7 +1190,7 @@ function openChartDetailModal(period) {
           </span>
         </td>
         <td>${esc(bill.customerName || 'Walk-in')}</td>
-        <td>${formatDate(bill.date)}</td>
+        <td>${renderBillDateTimeHTML(bill)}</td>
         <td style="text-align: right; font-weight: 500;">${tailor > 0 ? formatCurrency(tailor) : '-'}</td>
         <td style="text-align: right; font-weight: 500;">${advance > 0 ? formatCurrency(advance) : '-'}</td>
         <td style="text-align: right; font-weight: 600;">${formatCurrency(bill.grandTotal)}</td>
@@ -1301,7 +1301,7 @@ function renderRecentBills(bills, filter = '') {
         </span>
       </td>
       <td>${esc(bill.customerName || 'Walk-in')}</td>
-      <td>${formatDate(bill.date)}</td>
+      <td>${renderBillDateTimeHTML(bill)}</td>
       <td style="font-weight:600">${formatCurrency(bill.grandTotal)}</td>
       <td><span class="badge ${cls}">${txt}</span></td>
       <td class="ta-c">
@@ -2348,7 +2348,7 @@ function openCustomerProfileModal(phone, name) {
     } else {
       tbody.innerHTML = matchBills.map(b => `
         <tr>
-          <td>${formatDate(b.date)}</td>
+          <td>${renderBillDateTimeHTML(b)}</td>
           <td>
             <span class="clickable-bill-no" onclick="openBill('${b.id || b.billNumber}')" title="Preview Bill #KALP-${String(b.billNumber).padStart(4, '0')}">
               #KALP-${String(b.billNumber).padStart(4, '0')}
@@ -3969,6 +3969,7 @@ function saveAndPrintBill(printSide = 'both') {
         })),
         itemsTotal, discountPercent, discountAmount,
         subtotal, cgst, sgst, grandTotal,
+        createdAt: oldBill.createdAt || (getBillCreatedDate(oldBill) ? getBillCreatedDate(oldBill).toISOString() : new Date().toISOString()),
         updatedAt: new Date().toISOString()
       };
 
@@ -4189,10 +4190,18 @@ function renderFrontBillPageHTML(bill, shop) {
           ${bill.phone ? `<div style="margin-top:1px;">Ph: ${esc(bill.phone)}</div>` : ''}
           ${bill.email ? `<div>${esc(bill.email)}</div>` : ''}
         </div>
-        <div style="width:160px;padding:5px 8px;font-size:11px;">
+        <div style="width:195px;padding:5px 8px;font-size:11px;">
           <div><span style="color:#555;">Bill No:</span> <strong>${billNo}</strong></div>
           ${bill.orderNumber ? `<div style="margin-top:2px;"><span style="color:#555;">Order No:</span> <strong>${esc(bill.orderNumber)}</strong></div>` : ''}
           <div style="margin-top:2px;"><span style="color:#555;">Date:</span> <strong>${dateStr}</strong></div>
+          ${(() => {
+            const c = getBillCreatedDate(bill);
+            const e = getBillEditedDate(bill);
+            let html = '';
+            if (c) html += `<div style="margin-top:2px;"><span style="color:#555;">Time:</span> <strong>${formatISTTime(c)} IST</strong></div>`;
+            if (e) html += `<div style="margin-top:2px;font-size:9.5px;color:#555;">Edited: <strong>${formatISTDateTime(e)} IST</strong></div>`;
+            return html;
+          })()}
           ${bill.noDelivery || !bill.deliveryDate ? '' : `<div style="margin-top:2px;"><span style="color:#555;">Delivery:</span> <strong>${formatDate(bill.deliveryDate)}</strong></div>`}
         </div>
       </div>
@@ -4416,10 +4425,18 @@ function renderBackBillPageHTML(bill, shop) {
           ${bill.phone ? `<div style="margin-top:2px;"><span style="color:#555;">Phone:</span> <strong>${esc(bill.phone)}</strong></div>` : ''}
           ${bill.staffName ? `<div style="margin-top:2px;"><span style="color:#555;">Stylist/Staff:</span> <strong>${esc(bill.staffName)}</strong></div>` : ''}
         </div>
-        <div style="width:200px;padding:5px 8px;font-size:11px;">
+        <div style="width:215px;padding:5px 8px;font-size:11px;">
           <div><span style="color:#555;">Bill No:</span> <strong>#KALP-${String(billNo).padStart(4, '0')}</strong></div>
           <div><span style="color:#555;">Order / Job No:</span> <strong>${esc(orderNo)}</strong></div>
           <div><span style="color:#555;">Order Date:</span> <strong>${dateStr}</strong></div>
+          ${(() => {
+            const c = getBillCreatedDate(bill);
+            const e = getBillEditedDate(bill);
+            let html = '';
+            if (c) html += `<div style="margin-top:2px;"><span style="color:#555;">Time:</span> <strong>${formatISTTime(c)} IST</strong></div>`;
+            if (e) html += `<div style="margin-top:2px;font-size:9.5px;color:#555;">Edited: <strong>${formatISTDateTime(e)} IST</strong></div>`;
+            return html;
+          })()}
           <div style="margin-top:2px;color:#b91c1c;font-weight:700;"><span style="color:#555;">Delivery Due:</span> ${deliveryStr}</div>
         </div>
       </div>
@@ -5415,6 +5432,63 @@ function formatDate(dateStr) {
   if (parts.length !== 3) return dateStr;
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   return `${parts[2]} ${months[parseInt(parts[1]) - 1]} ${parts[0]}`;
+}
+
+function getBillCreatedDate(bill) {
+  if (!bill) return null;
+  if (bill.createdAt) {
+    const d = new Date(bill.createdAt);
+    if (!isNaN(d.getTime())) return d;
+  }
+  const idNum = Number(bill.id);
+  if (!isNaN(idNum) && idNum > 1600000000000 && idNum < 4000000000000) {
+    const d = new Date(idNum);
+    if (!isNaN(d.getTime())) return d;
+  }
+  return null;
+}
+
+function getBillEditedDate(bill) {
+  if (!bill || !bill.updatedAt) return null;
+  const u = new Date(bill.updatedAt);
+  if (isNaN(u.getTime())) return null;
+  const c = getBillCreatedDate(bill);
+  if (c && Math.abs(u.getTime() - c.getTime()) < 2000) return null;
+  return u;
+}
+
+function formatISTTime(dateObj) {
+  if (!dateObj || isNaN(dateObj.getTime())) return '';
+  return dateObj.toLocaleTimeString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  }).toUpperCase();
+}
+
+function formatISTDateTime(dateObj) {
+  if (!dateObj || isNaN(dateObj.getTime())) return '';
+  const dStr = dateObj.toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric'
+  });
+  return `${dStr}, ${formatISTTime(dateObj)}`;
+}
+
+function renderBillDateTimeHTML(bill) {
+  const created = getBillCreatedDate(bill);
+  const edited = getBillEditedDate(bill);
+  const datePart = formatDate(bill.date);
+  const timePart = created
+    ? `<div style="font-size:0.75rem;color:var(--text-muted);margin-top:2px;">${formatISTTime(created)} IST</div>`
+    : '';
+  const editedPart = edited
+    ? `<div style="font-size:0.7rem;color:#d97706;font-weight:500;margin-top:2px;">Edited: ${formatISTDateTime(edited)} IST</div>`
+    : '';
+  return `<div style="line-height:1.25;">${datePart}${timePart}${editedPart}</div>`;
 }
 
 function esc(str) {
