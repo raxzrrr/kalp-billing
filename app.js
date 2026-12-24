@@ -21,7 +21,9 @@ const STORAGE_KEYS = {
   staff: 'kalp_staff',
   attendance: 'kalp_attendance',
   consignments: 'kalp_consignments',
-  auth: 'kalp_auth'
+  auth: 'kalp_auth',
+  tailoringCatalog: 'kalp_tailoring_catalog',
+  garmentOptions: 'kalp_garment_options'
 };
 
 // --- Global Cache for Performance
@@ -683,6 +685,7 @@ function navigateTo(page) {
   if (page === 'consignment') renderConsignments();
   if (page === 'staff') renderStaffPage();
   if (page === 'shopdetails') loadShopDetails();
+  if (page === 'catalog') renderCatalogSettingsPage();
   if (page === 'security') loadSecuritySettings();
 }
 
@@ -760,7 +763,9 @@ window.addEventListener('DOMContentLoaded', async () => {
   migrateAndFixBillPendingAmounts();
   rebuildLedgerCache();
   seedDefaultStaff(); // Ensure default staff exist
+  seedDefaultCatalogs(); // Ensure default tailoring rates & garment options exist
   populateStaffDropdown(); // Populate billing dropdown
+  renderGarmentOptionsGrid(); // Populate dynamic garment checkboxes
   updateStorageMeter();
   handleRoute();
   initDashboardPrivacy();
@@ -1704,21 +1709,7 @@ function editBill(idOrBill) {
   if (internalNotesEl) internalNotesEl.value = bill.internalNotes || '';
   const selectedOptions = bill.outfitOptions || [];
   const savedQuantities = bill.outfitQuantities || {};
-  document.querySelectorAll('.outfit-checkbox').forEach(cb => {
-    const isChecked = selectedOptions.includes(cb.value);
-    cb.checked = isChecked;
-    const row = cb.closest('.outfit-item-row');
-    const qtyInput = row ? row.querySelector('.outfit-qty') : null;
-    if (qtyInput) {
-      if (isChecked) {
-        qtyInput.style.display = 'block';
-        qtyInput.value = savedQuantities[cb.value] || 1;
-      } else {
-        qtyInput.style.display = 'none';
-        qtyInput.value = '';
-      }
-    }
-  });
+  renderGarmentOptionsGrid(selectedOptions, savedQuantities);
 
   // Staff, event date, fabric cut
   const staffSel = document.getElementById('bill-staff-id');
@@ -3552,43 +3543,387 @@ function toggleTailoringSection(isNoTailor) {
   updatePendingAmount();
 }
 
-// Preset catalog for quick garment selection
-const TAILORING_CATALOG = {
-  'Basic Shirt': 550,
-  'Pattern Shirt': 600,
-  'Hunter Shirt': 700,
-  'Basic Pant': 700,
-  'Pant & Shirt': 1250,
-  'Kurta Basic': 650,
-  'Kurta Pattern': 700,
-  'Kurta Pant': 1350,
-  'Pathani': 1350,
-  'Pathani Pattern': 1450,
-  'Safari Suit': 1700,
-  'Waist Coat (V-Neck)': 1400,
-  'Waist Coat (Round Neck)': 1600,
-  'Blazer': 2800,
-  'Blazer Pattern': 3100,
-  'Suit (2 Piece)': 3500,
-  'Suit (3 Piece)': 4950,
-  'Jodhpuri Suit with Pant': 3500,
-  'Jodhpuri Pant & Kurta': 4150
-};
+// Preset catalog defaults (seeded once into Supabase-synced kalp_tailoring_catalog)
+const DEFAULT_TAILORING_ITEMS = [
+  { id: 't_1', name: 'Basic Shirt', rate: 550, active: true },
+  { id: 't_2', name: 'Pattern Shirt', rate: 600, active: true },
+  { id: 't_3', name: 'Hunter Shirt', rate: 700, active: true },
+  { id: 't_4', name: 'Basic Pant', rate: 700, active: true },
+  { id: 't_5', name: 'Pant & Shirt', rate: 1250, active: true },
+  { id: 't_6', name: 'Kurta Basic', rate: 650, active: true },
+  { id: 't_7', name: 'Kurta Pattern', rate: 700, active: true },
+  { id: 't_8', name: 'Kurta Pant', rate: 1350, active: true },
+  { id: 't_9', name: 'Pathani', rate: 1350, active: true },
+  { id: 't_10', name: 'Pathani Pattern', rate: 1450, active: true },
+  { id: 't_11', name: 'Safari Suit', rate: 1700, active: true },
+  { id: 't_12', name: 'Waist Coat (V-Neck)', rate: 1400, active: true },
+  { id: 't_13', name: 'Waist Coat (Round Neck)', rate: 1600, active: true },
+  { id: 't_14', name: 'Blazer', rate: 2800, active: true },
+  { id: 't_15', name: 'Blazer Pattern', rate: 3100, active: true },
+  { id: 't_16', name: 'Suit (2 Piece)', rate: 3500, active: true },
+  { id: 't_17', name: 'Suit (3 Piece)', rate: 4950, active: true },
+  { id: 't_18', name: 'Jodhpuri Suit with Pant', rate: 3500, active: true },
+  { id: 't_19', name: 'Jodhpuri Pant & Kurta', rate: 4150, active: true }
+];
+
+const DEFAULT_GARMENT_OPTIONS = [
+  { id: 'g_1', name: 'Shirt', active: true },
+  { id: 'g_2', name: 'Pant', active: true },
+  { id: 'g_3', name: 'Jodhpuri', active: true },
+  { id: 'g_4', name: 'Suit', active: true },
+  { id: 'g_5', name: 'Blazer', active: true },
+  { id: 'g_6', name: 'Kurta', active: true },
+  { id: 'g_7', name: 'Vest Coat', active: true },
+  { id: 'g_8', name: 'Modi Coat', active: true },
+  { id: 'g_9', name: 'Indo Western', active: true }
+];
+
+// Backward-compatible map reference
+const TAILORING_CATALOG = DEFAULT_TAILORING_ITEMS.reduce((acc, it) => { acc[it.name] = it.rate; return acc; }, {});
+
+function seedDefaultCatalogs() {
+  const existingTailor = getData(STORAGE_KEYS.tailoringCatalog);
+  if (!Array.isArray(existingTailor) || existingTailor.length === 0) {
+    setData(STORAGE_KEYS.tailoringCatalog, DEFAULT_TAILORING_ITEMS.map(i => ({ ...i })));
+  }
+  const existingGarments = getData(STORAGE_KEYS.garmentOptions);
+  if (!Array.isArray(existingGarments) || existingGarments.length === 0) {
+    setData(STORAGE_KEYS.garmentOptions, DEFAULT_GARMENT_OPTIONS.map(g => ({ ...g })));
+  }
+}
+
+function getTailoringCatalog() {
+  const data = getData(STORAGE_KEYS.tailoringCatalog);
+  if (Array.isArray(data) && data.length > 0) return data;
+  return DEFAULT_TAILORING_ITEMS.map(i => ({ ...i }));
+}
+
+function getTailoringCatalogMap(includeInactive = false) {
+  const map = {};
+  getTailoringCatalog().forEach(it => {
+    if (it && it.name && (includeInactive || it.active !== false)) {
+      map[it.name] = parseFloat(it.rate) || 0;
+    }
+  });
+  return map;
+}
+
+function getGarmentOptions() {
+  const data = getData(STORAGE_KEYS.garmentOptions);
+  if (Array.isArray(data) && data.length > 0) return data;
+  return DEFAULT_GARMENT_OPTIONS.map(g => ({ ...g }));
+}
+
+// --- Dynamic Garments Checkbox Grid on Billing Page ---
+function renderGarmentOptionsGrid(selectedNames = [], savedQuantities = {}) {
+  const grid = document.getElementById('outfit-options-grid');
+  if (!grid) return;
+
+  const activeGarments = getGarmentOptions().filter(g => g && g.name && g.active !== false).map(g => g.name);
+  const allNames = [...activeGarments];
+  // Preserve any historical/temporary garments from an edited or inline-added bill
+  (selectedNames || []).forEach(name => {
+    if (name && !allNames.includes(name)) allNames.push(name);
+  });
+
+  if (allNames.length === 0) {
+    grid.innerHTML = `<div style="grid-column:1/-1;font-size:0.82rem;color:var(--text-muted);">No garment options configured. Add one below or in Settings → Tailoring &amp; Garments.</div>`;
+    return;
+  }
+
+  grid.innerHTML = allNames.map(name => {
+    const isChecked = (selectedNames || []).includes(name);
+    const qtyVal = isChecked ? (savedQuantities[name] || 1) : '';
+    const isCustom = !activeGarments.includes(name);
+    return `
+      <div class="outfit-item-row">
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;flex:1;">
+          <input type="checkbox" class="outfit-checkbox" value="${esc(name)}" ${isChecked ? 'checked' : ''} onchange="toggleGarmentQty(this)">
+          <span>${esc(name)}${isCustom ? ' <small style="color:var(--text-muted);">(custom)</small>' : ''}</span>
+        </label>
+        <input type="number" class="form-input input-sm outfit-qty" data-garment="${esc(name)}" placeholder="Qty" min="1" value="${qtyVal}" style="width:52px;display:${isChecked ? 'block' : 'none'};">
+      </div>
+    `;
+  }).join('');
+}
+
+function addInlineGarmentOption() {
+  const input = document.getElementById('inline-new-garment-name');
+  const saveCb = document.getElementById('inline-new-garment-save');
+  if (!input) return;
+  const newName = input.value.trim();
+  if (!newName) {
+    showToast('Enter a garment name first', 'warning');
+    return;
+  }
+
+  // Capture currently selected garments & quantities before re-rendering
+  const selected = [];
+  const qtys = {};
+  document.querySelectorAll('.outfit-checkbox:checked').forEach(cb => {
+    selected.push(cb.value);
+    const row = cb.closest('.outfit-item-row');
+    const qEl = row ? row.querySelector('.outfit-qty') : null;
+    if (qEl && qEl.value) qtys[cb.value] = parseInt(qEl.value, 10) || 1;
+  });
+
+  if (!selected.includes(newName)) selected.push(newName);
+  if (!qtys[newName]) qtys[newName] = 1;
+
+  if (saveCb && saveCb.checked) {
+    const list = getGarmentOptions();
+    const exists = list.find(g => g.name.toLowerCase() === newName.toLowerCase());
+    if (!exists) {
+      list.push({ id: 'g_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5), name: newName, active: true });
+      setData(STORAGE_KEYS.garmentOptions, list);
+      showToast(`"${newName}" added & saved for future bills!`, 'success');
+    } else if (exists.active === false) {
+      exists.active = true;
+      setData(STORAGE_KEYS.garmentOptions, list);
+      showToast(`"${exists.name}" re-enabled & selected!`, 'success');
+    } else {
+      showToast(`"${exists.name}" selected!`, 'info');
+    }
+  } else {
+    showToast(`"${newName}" added for this bill only.`, 'info');
+  }
+
+  input.value = '';
+  renderGarmentOptionsGrid(selected, qtys);
+}
+
+// --- Settings Page: Tailoring & Garments CRUD ---
+function renderCatalogSettingsPage() {
+  const tailorBody = document.getElementById('catalog-tailoring-tbody');
+  const garmentBody = document.getElementById('catalog-garments-tbody');
+  const tailorList = getTailoringCatalog();
+  const garmentList = getGarmentOptions();
+
+  if (tailorBody) {
+    if (tailorList.length === 0) {
+      tailorBody.innerHTML = '<tr><td colspan="4" class="ta-c" style="padding:16px;color:var(--text-muted);">No tailoring items yet.</td></tr>';
+    } else {
+      tailorBody.innerHTML = tailorList.map((it, idx) => `
+        <tr data-tailor-id="${esc(it.id)}">
+          <td><input type="text" class="form-input input-sm" id="t-name-${idx}" value="${esc(it.name)}" style="min-width:120px;"></td>
+          <td><input type="number" class="form-input input-sm" id="t-rate-${idx}" value="${parseFloat(it.rate) || 0}" min="0" step="1" style="width:82px;text-align:right;"></td>
+          <td style="text-align:center;"><input type="checkbox" id="t-active-${idx}" ${it.active !== false ? 'checked' : ''} onchange="saveTailoringCatalogRow(${idx})" style="width:16px;height:16px;cursor:pointer;"></td>
+          <td style="text-align:center;white-space:nowrap;">
+            <button type="button" class="btn-icon btn-edit" onclick="saveTailoringCatalogRow(${idx})" title="Save changes">💾</button>
+            <button type="button" class="btn-icon btn-delete" onclick="deleteTailoringCatalogRow(${idx})" title="Delete item">🗑️</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+  }
+
+  if (garmentBody) {
+    if (garmentList.length === 0) {
+      garmentBody.innerHTML = '<tr><td colspan="3" class="ta-c" style="padding:16px;color:var(--text-muted);">No garments yet.</td></tr>';
+    } else {
+      garmentBody.innerHTML = garmentList.map((g, idx) => `
+        <tr data-garment-id="${esc(g.id)}">
+          <td><input type="text" class="form-input input-sm" id="g-name-${idx}" value="${esc(g.name)}"></td>
+          <td style="text-align:center;"><input type="checkbox" id="g-active-${idx}" ${g.active !== false ? 'checked' : ''} onchange="saveGarmentOptionRow(${idx})" style="width:16px;height:16px;cursor:pointer;"></td>
+          <td style="text-align:center;white-space:nowrap;">
+            <button type="button" class="btn-icon btn-edit" onclick="saveGarmentOptionRow(${idx})" title="Save changes">💾</button>
+            <button type="button" class="btn-icon btn-delete" onclick="deleteGarmentOptionRow(${idx})" title="Delete garment">🗑️</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+  }
+}
+
+function addTailoringCatalogItem(event) {
+  event.preventDefault();
+  const nameEl = document.getElementById('cat-tailor-name');
+  const rateEl = document.getElementById('cat-tailor-rate');
+  const name = (nameEl?.value || '').trim();
+  const rate = parseFloat(rateEl?.value) || 0;
+  if (!name) return;
+
+  const list = getTailoringCatalog();
+  if (list.some(it => it.name.toLowerCase() === name.toLowerCase())) {
+    showToast(`"${name}" already exists in the rate card.`, 'warning');
+    return;
+  }
+  list.push({ id: 't_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5), name, rate, active: true });
+  setData(STORAGE_KEYS.tailoringCatalog, list);
+  if (nameEl) nameEl.value = '';
+  if (rateEl) rateEl.value = '';
+  renderCatalogSettingsPage();
+  refreshOpenStitchingDropdowns();
+  showToast(`Added "${name}" (₹${rate}) to Tailoring Rate Card!`, 'success');
+}
+
+function saveTailoringCatalogRow(idx) {
+  const list = getTailoringCatalog();
+  if (!list[idx]) return;
+  const name = (document.getElementById(`t-name-${idx}`)?.value || '').trim();
+  const rate = parseFloat(document.getElementById(`t-rate-${idx}`)?.value) || 0;
+  const active = Boolean(document.getElementById(`t-active-${idx}`)?.checked);
+  if (!name) { showToast('Item name cannot be empty', 'error'); return; }
+  list[idx] = { ...list[idx], name, rate, active };
+  setData(STORAGE_KEYS.tailoringCatalog, list);
+  refreshOpenStitchingDropdowns();
+  showToast(`Updated "${name}" (₹${rate})!`, 'success');
+}
+
+function deleteTailoringCatalogRow(idx) {
+  const list = getTailoringCatalog();
+  const item = list[idx];
+  if (!item) return;
+  if (!confirm(`Delete "${item.name}" from Tailoring Rate Card? (Old bills will not be affected.)`)) return;
+  list.splice(idx, 1);
+  setData(STORAGE_KEYS.tailoringCatalog, list);
+  renderCatalogSettingsPage();
+  refreshOpenStitchingDropdowns();
+  showToast(`Removed "${item.name}"`, 'warning');
+}
+
+function resetTailoringCatalogDefaults() {
+  if (!confirm('Reset Tailoring Rate Card to the original 19 default items?')) return;
+  setData(STORAGE_KEYS.tailoringCatalog, DEFAULT_TAILORING_ITEMS.map(i => ({ ...i })));
+  renderCatalogSettingsPage();
+  refreshOpenStitchingDropdowns();
+  showToast('Tailoring Rate Card reset to defaults!', 'success');
+}
+
+function addGarmentOptionItem(event) {
+  event.preventDefault();
+  const nameEl = document.getElementById('cat-garment-name');
+  const name = (nameEl?.value || '').trim();
+  if (!name) return;
+
+  const list = getGarmentOptions();
+  if (list.some(g => g.name.toLowerCase() === name.toLowerCase())) {
+    showToast(`"${name}" already exists in the garment list.`, 'warning');
+    return;
+  }
+  list.push({ id: 'g_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5), name, active: true });
+  setData(STORAGE_KEYS.garmentOptions, list);
+  if (nameEl) nameEl.value = '';
+  renderCatalogSettingsPage();
+  renderGarmentOptionsGrid();
+  showToast(`Added "${name}" to Garments list!`, 'success');
+}
+
+function saveGarmentOptionRow(idx) {
+  const list = getGarmentOptions();
+  if (!list[idx]) return;
+  const name = (document.getElementById(`g-name-${idx}`)?.value || '').trim();
+  const active = Boolean(document.getElementById(`g-active-${idx}`)?.checked);
+  if (!name) { showToast('Garment name cannot be empty', 'error'); return; }
+  list[idx] = { ...list[idx], name, active };
+  setData(STORAGE_KEYS.garmentOptions, list);
+  renderGarmentOptionsGrid();
+  showToast(`Updated "${name}"!`, 'success');
+}
+
+function deleteGarmentOptionRow(idx) {
+  const list = getGarmentOptions();
+  const item = list[idx];
+  if (!item) return;
+  if (!confirm(`Delete "${item.name}" from Garments list? (Old bills will not be affected.)`)) return;
+  list.splice(idx, 1);
+  setData(STORAGE_KEYS.garmentOptions, list);
+  renderCatalogSettingsPage();
+  renderGarmentOptionsGrid();
+  showToast(`Removed "${item.name}"`, 'warning');
+}
+
+function resetGarmentOptionsDefaults() {
+  if (!confirm('Reset Garments list to the original 9 default items?')) return;
+  setData(STORAGE_KEYS.garmentOptions, DEFAULT_GARMENT_OPTIONS.map(g => ({ ...g })));
+  renderCatalogSettingsPage();
+  renderGarmentOptionsGrid();
+  showToast('Garments list reset to defaults!', 'success');
+}
+
+function refreshOpenStitchingDropdowns() {
+  const activeItems = getTailoringCatalog().filter(it => it && it.name && it.active !== false);
+  document.querySelectorAll('.stitching-item-row').forEach(row => {
+    const sel = row.querySelector('.stitching-preset');
+    if (!sel) return;
+    const prevVal = sel.value;
+    const opts = activeItems.map(it =>
+      `<option value="${esc(it.name)}" ${prevVal === it.name ? 'selected' : ''}>${esc(it.name)} - ₹${parseFloat(it.rate) || 0}</option>`
+    ).join('');
+    sel.innerHTML = `<option value="">Select Item...</option>${opts}<option value="__custom__" ${prevVal === '__custom__' ? 'selected' : ''}>➕ Custom / New Item...</option>`;
+  });
+}
 
 function applyTailoringCatalogPreset(rowId) {
   const row = document.getElementById(rowId);
   if (!row) return;
   const select = row.querySelector('.stitching-preset');
+  const customWrap = row.querySelector('.stitching-custom-fields');
+  const customNameEl = row.querySelector('.stitching-custom-name');
+  const customRateEl = row.querySelector('.stitching-custom-rate');
   const nameInput = row.querySelector('.stitching-name');
   const rateInput = row.querySelector('.stitching-rate');
   const totalDiv = row.querySelector('.stitching-total-display');
-  const selected = select.value;
-  const rate = selected && TAILORING_CATALOG[selected] !== undefined ? TAILORING_CATALOG[selected] : 0;
   const qty = parseFloat(row.querySelector('.stitching-qty').value) || 1;
-  if (nameInput) nameInput.value = selected || '';
-  if (rateInput) rateInput.value = rate;
-  if (totalDiv) totalDiv.textContent = '\u20b9' + (qty * rate).toFixed(2);
+  const selected = select.value;
+
+  if (selected === '__custom__') {
+    if (customWrap) customWrap.style.display = 'flex';
+    const cName = (customNameEl?.value || '').trim();
+    const cRate = parseFloat(customRateEl?.value) || 0;
+    if (nameInput) nameInput.value = cName;
+    if (rateInput) rateInput.value = cRate;
+    if (totalDiv) totalDiv.textContent = '\u20b9' + (qty * cRate).toFixed(2);
+    if (customNameEl) customNameEl.focus();
+  } else {
+    if (customWrap) customWrap.style.display = 'none';
+    const map = getTailoringCatalogMap(true);
+    const rate = selected && map[selected] !== undefined ? map[selected] : 0;
+    if (nameInput) nameInput.value = selected || '';
+    if (rateInput) rateInput.value = rate;
+    if (totalDiv) totalDiv.textContent = '\u20b9' + (qty * rate).toFixed(2);
+  }
   calculateTailorAmount();
+}
+
+function updateCustomStitchingRow(rowId) {
+  const row = document.getElementById(rowId);
+  if (!row) return;
+  const cName = (row.querySelector('.stitching-custom-name')?.value || '').trim();
+  const cRate = parseFloat(row.querySelector('.stitching-custom-rate')?.value) || 0;
+  const nameInput = row.querySelector('.stitching-name');
+  const rateInput = row.querySelector('.stitching-rate');
+  if (nameInput) nameInput.value = cName;
+  if (rateInput) rateInput.value = cRate;
+  updateStitchingRowTotal(rowId);
+}
+
+function saveInlineStitchingToCatalog(rowId) {
+  const row = document.getElementById(rowId);
+  if (!row) return;
+  const cName = (row.querySelector('.stitching-custom-name')?.value || '').trim();
+  const cRate = parseFloat(row.querySelector('.stitching-custom-rate')?.value) || 0;
+  if (!cName) {
+    showToast('Enter a custom item name first', 'warning');
+    return;
+  }
+  const list = getTailoringCatalog();
+  const existing = list.find(it => it.name.toLowerCase() === cName.toLowerCase());
+  if (existing) {
+    existing.rate = cRate;
+    existing.active = true;
+    showToast(`Updated "${existing.name}" (₹${cRate}) in catalog!`, 'success');
+  } else {
+    list.push({ id: 't_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5), name: cName, rate: cRate, active: true });
+    showToast(`Saved "${cName}" (₹${cRate}) to catalog for future bills!`, 'success');
+  }
+  setData(STORAGE_KEYS.tailoringCatalog, list);
+  refreshOpenStitchingDropdowns();
+  const select = row.querySelector('.stitching-preset');
+  if (select) select.value = existing ? existing.name : cName;
+  const customWrap = row.querySelector('.stitching-custom-fields');
+  if (customWrap) customWrap.style.display = 'none';
+  if (typeof renderCatalogSettingsPage === 'function') renderCatalogSettingsPage();
 }
 
 function addStitchingItemRow(item = { name: '', qty: 1, rate: 0 }) {
@@ -3598,28 +3933,38 @@ function addStitchingItemRow(item = { name: '', qty: 1, rate: 0 }) {
   const row = document.createElement('div');
   row.className = 'stitching-item-row';
   row.id = rowId;
-  row.style.cssText = 'display:flex; gap:10px; align-items:center;';
+  row.style.cssText = 'display:flex; flex-direction:column; gap:6px;';
 
   const qty = parseFloat(item.qty) || 1;
   const rate = parseFloat(item.rate) || 0;
   const initialTotal = (qty * rate).toFixed(2);
 
-  // Match preset from catalog
-  const presetMatch = item.name && TAILORING_CATALOG[item.name] !== undefined ? item.name : '';
-  const catalogOptions = Object.entries(TAILORING_CATALOG)
-    .map(([name, price]) => `<option value="${name}" ${presetMatch === name ? 'selected' : ''}>${name} - \u20b9${price}</option>`)
+  const catalogList = getTailoringCatalog().filter(it => it && it.name && it.active !== false);
+  const presetMatch = item.name && catalogList.some(it => it.name === item.name) ? item.name : '';
+  const isCustomExisting = Boolean(item.name && !presetMatch);
+
+  const catalogOptions = catalogList
+    .map(it => `<option value="${esc(it.name)}" ${presetMatch === it.name ? 'selected' : ''}>${esc(it.name)} - ₹${parseFloat(it.rate) || 0}</option>`)
     .join('');
 
   row.innerHTML = `
-    <select class="form-input input-sm stitching-preset" style="flex:2;" onchange="applyTailoringCatalogPreset('${rowId}')">
-      <option value="">Select Item...</option>
-      ${catalogOptions}
-    </select>
-    <input type="number" class="form-input input-sm stitching-qty" style="flex:1; max-width:80px;" value="${qty}" min="1" step="1" oninput="updateStitchingRowTotal('${rowId}')">
-    <div class="stitching-total-display" style="width:80px; text-align:right; font-size:0.875rem; font-weight:600; color:var(--text-primary); flex-shrink:0;">₹${initialTotal}</div>
-    <input type="hidden" class="stitching-name" value="${esc(item.name || '')}">
-    <input type="hidden" class="stitching-rate" value="${rate}">
-    <button type="button" class="btn btn-ghost btn-sm" onclick="removeStitchingItemRow('${rowId}')" title="Remove" style="padding:4px 8px;color:#ef4444;">✕</button>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <select class="form-input input-sm stitching-preset" style="flex:2;" onchange="applyTailoringCatalogPreset('${rowId}')">
+        <option value="">Select Item...</option>
+        ${catalogOptions}
+        <option value="__custom__" ${isCustomExisting ? 'selected' : ''}>➕ Custom / New Item...</option>
+      </select>
+      <input type="number" class="form-input input-sm stitching-qty" style="flex:1; max-width:70px;" value="${qty}" min="1" step="1" oninput="updateStitchingRowTotal('${rowId}')">
+      <div class="stitching-total-display" style="width:76px; text-align:right; font-size:0.875rem; font-weight:600; color:var(--text-primary); flex-shrink:0;">₹${initialTotal}</div>
+      <input type="hidden" class="stitching-name" value="${esc(item.name || '')}">
+      <input type="hidden" class="stitching-rate" value="${rate}">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="removeStitchingItemRow('${rowId}')" title="Remove" style="padding:4px 8px;color:#ef4444;">✕</button>
+    </div>
+    <div class="stitching-custom-fields" style="display:${isCustomExisting ? 'flex' : 'none'}; gap:8px; align-items:center; padding-left:4px;">
+      <input type="text" class="form-input input-sm stitching-custom-name" placeholder="Custom item name" value="${isCustomExisting ? esc(item.name) : ''}" style="flex:2;" oninput="updateCustomStitchingRow('${rowId}')">
+      <input type="number" class="form-input input-sm stitching-custom-rate" placeholder="Rate (₹)" value="${isCustomExisting ? rate : ''}" min="0" step="1" style="flex:1; max-width:100px;" oninput="updateCustomStitchingRow('${rowId}')">
+      <button type="button" class="btn btn-outline btn-sm" onclick="saveInlineStitchingToCatalog('${rowId}')" title="Save this item to catalog for future bills" style="white-space:nowrap;">💾 Save</button>
+    </div>
   `;
   list.appendChild(row);
   calculateTailorAmount();
@@ -4663,12 +5008,9 @@ function resetBillForm() {
   if (instructionsEl) instructionsEl.value = '';
   const internalNotesEl = document.getElementById('bill-internal-notes');
   if (internalNotesEl) internalNotesEl.value = '';
-  document.querySelectorAll('.outfit-checkbox').forEach(cb => {
-    cb.checked = false;
-    const row = cb.closest('.outfit-item-row');
-    const qtyInput = row ? row.querySelector('.outfit-qty') : null;
-    if (qtyInput) { qtyInput.style.display = 'none'; qtyInput.value = ''; }
-  });
+  const inlineGarmentEl = document.getElementById('inline-new-garment-name');
+  if (inlineGarmentEl) inlineGarmentEl.value = '';
+  renderGarmentOptionsGrid();
 
   const staffSel = document.getElementById('bill-staff-id');
   if (staffSel) staffSel.value = '';

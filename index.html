@@ -88,6 +88,10 @@
         <span class="nav-icon">🏪</span>
         <span class="nav-text">Shop Details</span>
       </a>
+      <a href="#catalog" class="nav-item" data-page="catalog" id="nav-catalog">
+        <span class="nav-icon">✂️</span>
+        <span class="nav-text">Tailoring &amp; Garments</span>
+      </a>
       <a href="#security" class="nav-item" data-page="security" id="nav-security">
         <span class="nav-icon">🔐</span>
         <span class="nav-text">Login Security</span>
@@ -503,62 +507,19 @@
                 <textarea class="form-input" id="bill-outfit-instructions" rows="4" placeholder="Enter measurements, styling details, specific requirements, etc."></textarea>
               </div>
               <div class="form-group" style="flex: 3;">
-                <label class="form-label">Garments to be Made</label>
-                <div class="outfit-options-grid" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; background: rgba(0,0,0,0.02); padding: 12px; border-radius: var(--radius-sm); border: 1px dashed var(--border-color);">
-                  <div class="outfit-item-row">
-                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; flex: 1;">
-                      <input type="checkbox" class="outfit-checkbox" value="Shirt" onchange="toggleGarmentQty(this)"> Shirt
-                    </label>
-                    <input type="number" class="form-input input-sm outfit-qty" data-garment="Shirt" placeholder="Qty" min="1" style="width: 52px; display: none;">
-                  </div>
-                  <div class="outfit-item-row">
-                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; flex: 1;">
-                      <input type="checkbox" class="outfit-checkbox" value="Pant" onchange="toggleGarmentQty(this)"> Pant
-                    </label>
-                    <input type="number" class="form-input input-sm outfit-qty" data-garment="Pant" placeholder="Qty" min="1" style="width: 52px; display: none;">
-                  </div>
-                  <div class="outfit-item-row">
-                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; flex: 1;">
-                      <input type="checkbox" class="outfit-checkbox" value="Jodhpuri" onchange="toggleGarmentQty(this)"> Jodhpuri
-                    </label>
-                    <input type="number" class="form-input input-sm outfit-qty" data-garment="Jodhpuri" placeholder="Qty" min="1" style="width: 52px; display: none;">
-                  </div>
-                  <div class="outfit-item-row">
-                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; flex: 1;">
-                      <input type="checkbox" class="outfit-checkbox" value="Suit" onchange="toggleGarmentQty(this)"> Suit
-                    </label>
-                    <input type="number" class="form-input input-sm outfit-qty" data-garment="Suit" placeholder="Qty" min="1" style="width: 52px; display: none;">
-                  </div>
-                  <div class="outfit-item-row">
-                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; flex: 1;">
-                      <input type="checkbox" class="outfit-checkbox" value="Blazer" onchange="toggleGarmentQty(this)"> Blazer
-                    </label>
-                    <input type="number" class="form-input input-sm outfit-qty" data-garment="Blazer" placeholder="Qty" min="1" style="width: 52px; display: none;">
-                  </div>
-                  <div class="outfit-item-row">
-                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; flex: 1;">
-                      <input type="checkbox" class="outfit-checkbox" value="Kurta" onchange="toggleGarmentQty(this)"> Kurta
-                    </label>
-                    <input type="number" class="form-input input-sm outfit-qty" data-garment="Kurta" placeholder="Qty" min="1" style="width: 52px; display: none;">
-                  </div>
-                  <div class="outfit-item-row">
-                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; flex: 1;">
-                      <input type="checkbox" class="outfit-checkbox" value="Vest Coat" onchange="toggleGarmentQty(this)"> Vest Coat
-                    </label>
-                    <input type="number" class="form-input input-sm outfit-qty" data-garment="Vest Coat" placeholder="Qty" min="1" style="width: 52px; display: none;">
-                  </div>
-                  <div class="outfit-item-row">
-                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; flex: 1;">
-                      <input type="checkbox" class="outfit-checkbox" value="Modi Coat" onchange="toggleGarmentQty(this)"> Modi Coat
-                    </label>
-                    <input type="number" class="form-input input-sm outfit-qty" data-garment="Modi Coat" placeholder="Qty" min="1" style="width: 52px; display: none;">
-                  </div>
-                  <div class="outfit-item-row">
-                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; flex: 1;">
-                      <input type="checkbox" class="outfit-checkbox" value="Indo Western" onchange="toggleGarmentQty(this)"> Indo Western
-                    </label>
-                    <input type="number" class="form-input input-sm outfit-qty" data-garment="Indo Western" placeholder="Qty" min="1" style="width: 52px; display: none;">
-                  </div>
+                <label class="form-label" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span>Garments to be Made</span>
+                  <a href="#catalog" style="font-size:0.72rem;font-weight:600;color:var(--accent-primary);text-decoration:none;text-transform:none;letter-spacing:0;">⚙️ Manage list</a>
+                </label>
+                <div class="outfit-options-grid" id="outfit-options-grid" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; background: rgba(0,0,0,0.02); padding: 12px; border-radius: var(--radius-sm); border: 1px dashed var(--border-color);">
+                  <!-- Dynamically rendered from kalp_garment_options -->
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;">
+                  <input type="text" class="form-input input-sm" id="inline-new-garment-name" placeholder="+ Add new garment (e.g. Sherwani)" style="flex:1;min-width:160px;" onkeydown="if(event.key==='Enter'){event.preventDefault();addInlineGarmentOption();}">
+                  <label style="display:flex;align-items:center;gap:4px;font-size:0.75rem;color:var(--text-muted);cursor:pointer;white-space:nowrap;">
+                    <input type="checkbox" id="inline-new-garment-save" checked> Save for future bills
+                  </label>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="addInlineGarmentOption()">+ Add</button>
                 </div>
               </div>
             </div>
@@ -1264,6 +1225,73 @@
       </div>
     </section>
 
+    <!-- ===== TAILORING & GARMENTS CATALOG SETTINGS ===== -->
+    <section class="page-section" id="page-catalog">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Tailoring &amp; Garments</h1>
+          <p class="page-subtitle">Add, edit, hide, or remove tailoring rates and garment options without changing code (synced across devices)</p>
+        </div>
+        <div class="page-actions">
+          <button class="btn btn-outline" onclick="navigateTo('billing')">🧾 Back to Billing</button>
+        </div>
+      </div>
+      <div class="page-content">
+        <div class="shop-details-grid" style="grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 20px; align-items: start;">
+          <!-- Tailoring Rate Card -->
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:8px;flex-wrap:wrap;">
+              <h3 class="section-title" style="margin:0;">🪡 Tailoring Rate Card</h3>
+              <button class="btn btn-ghost btn-sm" onclick="resetTailoringCatalogDefaults()">↺ Reset Defaults</button>
+            </div>
+            <form onsubmit="addTailoringCatalogItem(event)" style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
+              <input type="text" class="form-input input-sm" id="cat-tailor-name" placeholder="Item name (e.g. Sherwani)" style="flex:2;min-width:150px;" required>
+              <input type="number" class="form-input input-sm" id="cat-tailor-rate" placeholder="Rate (₹)" min="0" step="1" style="flex:1;min-width:90px;" required>
+              <button type="submit" class="btn btn-primary btn-sm">+ Add Item</button>
+            </form>
+            <div style="max-height:480px;overflow-y:auto;border:1px solid var(--border-color);border-radius:var(--radius-sm);">
+              <table class="data-table" style="box-shadow:none;margin:0;width:100%;">
+                <thead style="position:sticky;top:0;z-index:2;background:var(--bg-secondary);">
+                  <tr>
+                    <th>Item Name</th>
+                    <th style="width:95px;">Rate (₹)</th>
+                    <th style="width:65px;text-align:center;">Active</th>
+                    <th style="width:82px;text-align:center;">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="catalog-tailoring-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Garments List -->
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:8px;flex-wrap:wrap;">
+              <h3 class="section-title" style="margin:0;">👕 Garments to be Made</h3>
+              <button class="btn btn-ghost btn-sm" onclick="resetGarmentOptionsDefaults()">↺ Reset Defaults</button>
+            </div>
+            <form onsubmit="addGarmentOptionItem(event)" style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
+              <input type="text" class="form-input input-sm" id="cat-garment-name" placeholder="Garment name (e.g. Nehru Jacket)" style="flex:1;min-width:160px;" required>
+              <button type="submit" class="btn btn-primary btn-sm">+ Add Garment</button>
+            </form>
+            <div style="max-height:480px;overflow-y:auto;border:1px solid var(--border-color);border-radius:var(--radius-sm);">
+              <table class="data-table" style="box-shadow:none;margin:0;width:100%;">
+                <thead style="position:sticky;top:0;z-index:2;background:var(--bg-secondary);">
+                  <tr>
+                    <th>Garment Name</th>
+                    <th style="width:65px;text-align:center;">Active</th>
+                    <th style="width:82px;text-align:center;">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="catalog-garments-tbody"></tbody>
+              </table>
+            </div>
+            <p style="font-size:0.75rem;color:var(--text-muted);margin-top:10px;">Tip: Deleting or renaming options here never changes old saved bills.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ===== LOGIN & SECURITY SETTINGS ===== -->
     <section class="page-section" id="page-security">
       <div class="page-header">
@@ -1895,7 +1923,7 @@
   </div>
 </div>
 
-<script src="app.js?v=4.0.9"></script>
+<script src="app.js?v=4.1.0"></script>
 <script>
   // PWA Service Worker Registration
   if ('serviceWorker' in navigator) {
