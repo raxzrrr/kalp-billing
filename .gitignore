@@ -20,6 +20,9 @@ scripts/package-lock.json
 # Generic white-label clone (separate project)
 generic-billing/
 
+# Separate Tailor tablet app (separate project)
+kalp-tailor/
+
 # Local OAuth secrets (never commit)
 token.md
 client_secret_*.json

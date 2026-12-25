@@ -852,6 +852,8 @@ function navigateTo(page) {
   }
   if (page === 'consignment') renderConsignments();
   if (page === 'staff') renderStaffPage();
+  if (page === 'customers') renderKalpCustomersPage();
+  if (page === 'tailoring') renderTailoringHub();
   if (page === 'shopdetails') loadShopDetails();
   if (page === 'catalog') renderCatalogSettingsPage();
   if (page === 'security') loadSecuritySettings();
@@ -2125,6 +2127,7 @@ function openBillPreviewModal(idOrBill) {
 
   body.innerHTML = `
     ${internalNotesCardHTML}
+    <div id="bill-preview-tailor-meas"></div>
     <div class="bill-preview-paper-container">
       <div class="bill-preview-page-card">
         <div class="bill-preview-page-header">
@@ -2145,6 +2148,9 @@ function openBillPreviewModal(idOrBill) {
   `;
 
   modal.classList.add('active');
+  if (typeof renderBillPreviewTailorMeasurements === 'function') {
+    renderBillPreviewTailorMeasurements(bill);
+  }
 }
 
 function closeBillPreviewModal() {
@@ -8792,5 +8798,481 @@ document.addEventListener('click', function(e) {
   if (e.target && e.target.classList.contains('modal-overlay') && e.target.classList.contains('active')) {
     e.target.classList.remove('active');
   }
+});
+
+// ===================================================================
+// KALP TAILORING SUITE INTEGRATION (Customers DB, Income, Accuracy,
+// Garment/Fabric Analytics, Bill Measurements & WhatsApp Sharing)
+// ===================================================================
+
+const tailorSuiteState = {
+  customers: [],
+  tailors: [],
+  measurements: [],
+  alterations: [],
+  schemaReady: false,
+  splitChart: null,
+  garmentRevChart: null,
+  activeTab: 'income'
+};
+
+function _cleanPhone10(p) {
+  return String(p || '').replace(/\D/g, '').slice(-10);
+}
+
+function _tailorRangeStart(range) {
+  const now = new Date();
+  const ist = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+  if (range === 'today') {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(now);
+  }
+  if (range === '7d') {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(now.getTime() - 6 * 86400000));
+  }
+  if (range === '30d') {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(now.getTime() - 29 * 86400000));
+  }
+  if (range === 'this_month') {
+    const y = ist.getFullYear();
+    const m = String(ist.getMonth() + 1).padStart(2, '0');
+    return `${y}-${m}-01`;
+  }
+  return '0000-01-01';
+}
+
+async function refreshTailorCloudData(manual = false) {
+  if (!supabaseClient || !navigator.onLine) {
+    if (manual) showToast('Connect online to refresh Tailor Studio data', 'warning');
+    return;
+  }
+  try {
+    const [cRes, tRes, mRes, aRes] = await Promise.all([
+      supabaseClient.from('kalp_customers').select('*').order('name', { ascending: true }).limit(2000),
+      supabaseClient.from('kalp_tailors').select('*').order('name', { ascending: true }),
+      supabaseClient.from('kalp_measurements').select('*').order('updated_at', { ascending: false }).limit(2000),
+      supabaseClient.from('kalp_alterations').select('*').order('created_at', { ascending: false }).limit(2000)
+    ]);
+    if (cRes.error && (cRes.error.code === '42P01' || String(cRes.error.message).includes('does not exist'))) {
+      tailorSuiteState.schemaReady = false;
+      const b = document.getElementById('tailor-schema-banner');
+      if (b) b.style.display = 'block';
+      if (manual) showToast('Run supabase/tailor_schema.sql in Supabase first', 'warning');
+      return;
+    }
+    tailorSuiteState.schemaReady = true;
+    const b = document.getElementById('tailor-schema-banner');
+    if (b) b.style.display = 'none';
+    if (cRes.data) tailorSuiteState.customers = cRes.data;
+    if (tRes.data) tailorSuiteState.tailors = tRes.data;
+    if (mRes.data) tailorSuiteState.measurements = mRes.data;
+    if (aRes.data) tailorSuiteState.alterations = aRes.data;
+    refreshBillingCustomerDatalist();
+    if (document.getElementById('page-customers')?.classList.contains('active')) renderKalpCustomersPage();
+    if (document.getElementById('page-tailoring')?.classList.contains('active')) renderTailoringHub();
+    if (manual) showToast('Tailor Studio data synced!', 'success');
+  } catch (err) {
+    console.warn('Tailor cloud refresh warning:', err);
+  }
+}
+
+function getMergedCustomersList() {
+  const map = new Map();
+  tailorSuiteState.customers.forEach(c => {
+    const key = _cleanPhone10(c.phone) || (c.name || '').trim().toLowerCase();
+    if (!key) return;
+    map.set(key, { ...c, billsCount: 0, totalSpend: 0, profilesCount: 0 });
+  });
+  const bills = getData(STORAGE_KEYS.bills) || [];
+  bills.forEach(b => {
+    const name = String(b.customerName || '').trim();
+    if (!name || /^walk-in/i.test(name)) return;
+    const phone = _cleanPhone10(b.phone);
+    const key = phone || name.toLowerCase();
+    if (!map.has(key)) {
+      map.set(key, {
+        id: 'bill-' + key,
+        name,
+        phone: b.phone || '',
+        email: b.email || '',
+        address: '',
+        family_group: '',
+        notes: '',
+        source: 'bill',
+        billsCount: 0,
+        totalSpend: 0,
+        profilesCount: 0
+      });
+    }
+    const rec = map.get(key);
+    rec.billsCount++;
+    rec.totalSpend += (parseFloat(b.grandTotal || b.subtotal) || 0) + (parseFloat(b.tailorAmount) || 0);
+  });
+  tailorSuiteState.measurements.forEach(m => {
+    const key = _cleanPhone10(m.phone) || (m.person_name || '').trim().toLowerCase();
+    if (map.has(key)) map.get(key).profilesCount++;
+  });
+  return Array.from(map.values()).sort((a, b) => (b.totalSpend || 0) - (a.totalSpend || 0) || a.name.localeCompare(b.name));
+}
+
+function refreshBillingCustomerDatalist() {
+  const dl = document.getElementById('bill-customer-datalist');
+  if (!dl) return;
+  const list = getMergedCustomersList();
+  dl.innerHTML = list.slice(0, 500).map(c => `<option value="${esc(c.name)}">${esc(c.phone || '')}</option>`).join('');
+}
+
+function autofillCustomerFromDirectory(name) {
+  if (!name) return;
+  const found = getMergedCustomersList().find(c => c.name.toLowerCase() === name.trim().toLowerCase());
+  if (!found) return;
+  const phoneEl = document.getElementById('bill-phone');
+  const emailEl = document.getElementById('bill-email');
+  if (phoneEl && !phoneEl.value.trim() && found.phone) phoneEl.value = found.phone;
+  if (emailEl && !emailEl.value.trim() && found.email) emailEl.value = found.email;
+}
+
+async function seedCustomersFromBills() {
+  if (!supabaseClient) return showToast('Supabase not connected', 'error');
+  const list = getMergedCustomersList().filter(c => c.source === 'bill');
+  if (list.length === 0) return showToast('All bill customers are already synced!', 'info');
+  const rows = list.map(c => ({
+    id: 'cust-' + (_cleanPhone10(c.phone) || c.name.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24)),
+    name: c.name,
+    phone: c.phone || '',
+    email: c.email || '',
+    address: c.address || '',
+    family_group: c.family_group || '',
+    notes: c.notes || '',
+    source: 'bill',
+    updated_at: new Date().toISOString()
+  }));
+  let ok = 0;
+  for (let i = 0; i < rows.length; i += 100) {
+    const { error } = await supabaseClient.from('kalp_customers').upsert(rows.slice(i, i + 100), { onConflict: 'id' });
+    if (!error) ok += Math.min(100, rows.length - i);
+  }
+  await refreshTailorCloudData(false);
+  renderKalpCustomersPage();
+  showToast(`Synced ${ok} customers to shared KALP Customer DB!`, 'success');
+}
+
+function renderKalpCustomersPage() {
+  const tbody = document.getElementById('kalp-cust-tbody');
+  if (!tbody) return;
+  refreshBillingCustomerDatalist();
+  const q = (document.getElementById('kalp-cust-search')?.value || '').trim().toLowerCase();
+  const list = getMergedCustomersList().filter(c => !q || `${c.name} ${c.phone || ''} ${c.family_group || ''}`.toLowerCase().includes(q));
+  const cntEl = document.getElementById('kalp-cust-count');
+  if (cntEl) cntEl.textContent = `${list.length} customer(s)`;
+  if (list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7" class="ta-c" style="padding:24px;color:var(--text-muted);">No customers found. Click "Sync From Bills" to build your contacts DB.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.slice(0, 300).map(c => {
+    const p10 = _cleanPhone10(c.phone);
+    return `
+      <tr>
+        <td><strong>${esc(c.name)}</strong>${c.email ? `<br><small style="color:var(--text-muted);">${esc(c.email)}</small>` : ''}</td>
+        <td>${esc(c.phone || '—')}</td>
+        <td>${c.family_group ? `<span class="badge" style="background:rgba(197,176,87,0.18);color:#6e5b14;">${esc(c.family_group)}</span>` : '—'}</td>
+        <td style="text-align:right;font-weight:600;">${c.billsCount}</td>
+        <td style="text-align:right;font-weight:700;">${formatCurrency(c.totalSpend)}</td>
+        <td style="text-align:center;"><span class="badge">${c.profilesCount}</span></td>
+        <td style="text-align:center;">
+          ${p10.length === 10 ? `<button class="btn btn-sm" style="background:#16a34a;color:#fff;padding:3px 9px;font-size:0.75rem;" onclick="window.open('https://wa.me/91${p10}','_blank')">WA</button>` : ''}
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+async function openKalpCustomerModal() {
+  const name = prompt('Customer Name:');
+  if (!name || !name.trim()) return;
+  const phone = (prompt('Phone Number (10 digits):') || '').trim();
+  const family = (prompt('Family / Group (optional, e.g. Sharma Wedding):') || '').trim();
+  const rec = {
+    id: 'cust-' + Date.now().toString(36),
+    name: name.trim(),
+    phone,
+    family_group: family,
+    source: 'billing',
+    updated_at: new Date().toISOString()
+  };
+  tailorSuiteState.customers.push(rec);
+  if (supabaseClient && navigator.onLine) {
+    const { error } = await supabaseClient.from('kalp_customers').upsert(rec, { onConflict: 'id' });
+    if (error) showToast('Saved locally (run tailor_schema.sql for cloud sync)', 'warning');
+    else showToast('Customer added & synced to Tailor Studio!', 'success');
+  } else {
+    showToast('Customer added locally', 'info');
+  }
+  renderKalpCustomersPage();
+}
+
+function switchTailoringTab(tab) {
+  tailorSuiteState.activeTab = tab;
+  ['income', 'accuracy', 'garments'].forEach(t => {
+    document.getElementById(`th-tab-${t}`)?.classList.toggle('active', t === tab);
+    const panel = document.getElementById(`th-panel-${t}`);
+    if (panel) panel.style.display = t === tab ? 'block' : 'none';
+  });
+}
+
+function renderTailoringHub() {
+  const range = document.getElementById('tailoring-date-range')?.value || 'this_month';
+  const startDate = _tailorRangeStart(range);
+  const bills = (getData(STORAGE_KEYS.bills) || []).filter(b => (b.date || '') >= startDate);
+  const tailorBills = bills.filter(b => (parseFloat(b.tailorAmount) || 0) > 0 || (Array.isArray(b.outfitOptions) && b.outfitOptions.length > 0 && !b.noTailoring));
+
+  let totalRev = 0, tailorRev = 0, fabricRev = 0;
+  const itemRevMap = {};
+  const garmentBillCount = {};
+  const fabricCatMap = {};
+
+  const barcodes = getData(STORAGE_KEYS.barcodes) || [];
+  const barcodeCatMap = {};
+  barcodes.forEach(bc => {
+    if (bc.code) barcodeCatMap[String(bc.code).toUpperCase()] = bc.category || 'Uncategorized';
+    if (bc.itemName) barcodeCatMap[String(bc.itemName).toLowerCase()] = bc.category || 'Uncategorized';
+  });
+
+  bills.forEach(b => {
+    const f = parseFloat(b.grandTotal || b.subtotal) || 0;
+    const t = parseFloat(b.tailorAmount) || 0;
+    totalRev += f + t;
+    fabricRev += f;
+    tailorRev += t;
+
+    (b.tailoringItems || []).forEach(ti => {
+      const k = ti.name || 'Other';
+      itemRevMap[k] = (itemRevMap[k] || 0) + (parseFloat(ti.total) || (parseFloat(ti.rate) || 0) * (parseFloat(ti.qty) || 1));
+      garmentBillCount[k] = (garmentBillCount[k] || 0) + (parseInt(ti.qty) || 1);
+    });
+    if ((!b.tailoringItems || b.tailoringItems.length === 0) && Array.isArray(b.outfitOptions)) {
+      b.outfitOptions.forEach(o => {
+        const k = typeof o === 'string' ? o : (o.name || o.label || 'Other');
+        garmentBillCount[k] = (garmentBillCount[k] || 0) + (parseInt(o?.qty) || 1);
+      });
+    }
+    (b.items || []).forEach(it => {
+      const cat = it.category || barcodeCatMap[String(it.barcode || '').toUpperCase()] || barcodeCatMap[String(it.itemName || '').toLowerCase()] || 'Uncategorized';
+      if (!fabricCatMap[cat]) fabricCatMap[cat] = { items: 0, meters: 0, profiles: 0 };
+      fabricCatMap[cat].items++;
+      fabricCatMap[cat].meters += parseFloat(it.mts || it.qty) || 0;
+    });
+  });
+
+  const meas = tailorSuiteState.measurements.filter(m => String(m.created_at || m.updated_at || '').slice(0, 10) >= startDate);
+  const alts = tailorSuiteState.alterations.filter(a => String(a.created_at || '').slice(0, 10) >= startDate);
+  const faultAlts = alts.filter(a => a.is_tailor_fault !== false);
+  const stitchedTotal = meas.reduce((s, m) => s + (parseInt(m.qty) || 1), 0);
+  const accuracyPct = stitchedTotal > 0 ? Math.max(0, Math.round(((stitchedTotal - faultAlts.length) / stitchedTotal) * 1000) / 10) : null;
+
+  document.getElementById('th-revenue').textContent = formatCurrency(tailorRev);
+  document.getElementById('th-share').textContent = totalRev > 0 ? `${Math.round((tailorRev / totalRev) * 100)}%` : '0%';
+  document.getElementById('th-bills-count').textContent = tailorBills.length;
+  document.getElementById('th-accuracy').textContent = accuracyPct !== null ? `${accuracyPct}%` : '—';
+  document.getElementById('th-alterations').textContent = alts.length;
+  document.getElementById('th-garments').textContent = stitchedTotal || Object.values(garmentBillCount).reduce((a, b) => a + b, 0);
+
+  if (typeof Chart !== 'undefined') {
+    const splitCtx = document.getElementById('thSplitChart');
+    if (splitCtx) {
+      if (tailorSuiteState.splitChart) tailorSuiteState.splitChart.destroy();
+      tailorSuiteState.splitChart = new Chart(splitCtx, {
+        type: 'doughnut',
+        data: {
+          labels: ['Fabric Revenue', 'Tailoring Revenue'],
+          datasets: [{ data: [fabricRev, tailorRev], backgroundColor: ['#093118', '#c5b057'] }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
+      });
+    }
+    const gCtx = document.getElementById('thGarmentRevChart');
+    if (gCtx) {
+      if (tailorSuiteState.garmentRevChart) tailorSuiteState.garmentRevChart.destroy();
+      const topG = Object.entries(itemRevMap).sort((a, b) => b[1] - a[1]).slice(0, 8);
+      tailorSuiteState.garmentRevChart = new Chart(gCtx, {
+        type: 'bar',
+        data: {
+          labels: topG.map(x => x[0]),
+          datasets: [{ label: 'Tailoring ₹', data: topG.map(x => x[1]), backgroundColor: '#0e4422' }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+      });
+    }
+  }
+
+  const billsTbody = document.getElementById('th-bills-tbody');
+  if (billsTbody) {
+    billsTbody.innerHTML = tailorBills.slice(0, 40).map(b => {
+      const outfits = (b.outfitOptions || []).map(o => typeof o === 'string' ? o : (o.name || '')).filter(Boolean).join(', ') || '—';
+      return `
+        <tr>
+          <td><a href="javascript:void(0)" onclick="openBillPreviewModal('${b.id}')" style="font-weight:700;">#KALP-${String(b.billNumber || '').padStart(4, '0')}</a></td>
+          <td>${esc(b.customerName || 'Walk-in')}</td>
+          <td>${formatDate(b.date)}</td>
+          <td>${esc(outfits)}</td>
+          <td style="text-align:right;">${formatCurrency(parseFloat(b.grandTotal || b.subtotal) || 0)}</td>
+          <td style="text-align:right;font-weight:700;color:#093118;">${formatCurrency(parseFloat(b.tailorAmount) || 0)}</td>
+          <td style="text-align:center;">
+            ${_cleanPhone10(b.phone).length === 10 ? `<button class="btn btn-sm" style="background:#16a34a;color:#fff;padding:3px 8px;font-size:0.74rem;" onclick="sendWhatsAppBillObject('${b.id}')">📲 WA</button>` : ''}
+          </td>
+        </tr>
+      `;
+    }).join('') || '<tr><td colspan="7" class="ta-c" style="padding:18px;color:var(--text-muted);">No tailoring bills in this period.</td></tr>';
+  }
+
+  const scMap = {};
+  tailorSuiteState.tailors.forEach(t => { scMap[t.name] = { name: t.name, stitched: 0, fault: 0, custChange: 0 }; });
+  meas.forEach(m => {
+    const n = m.assigned_tailor_name || 'Unassigned';
+    if (!scMap[n]) scMap[n] = { name: n, stitched: 0, fault: 0, custChange: 0 };
+    scMap[n].stitched += (parseInt(m.qty) || 1);
+  });
+  alts.forEach(a => {
+    const n = a.assigned_tailor_name || 'Unassigned';
+    if (!scMap[n]) scMap[n] = { name: n, stitched: 0, fault: 0, custChange: 0 };
+    if (a.is_tailor_fault !== false) scMap[n].fault++;
+    else scMap[n].custChange++;
+  });
+  const scTbody = document.getElementById('th-scorecard-tbody');
+  if (scTbody) {
+    scTbody.innerHTML = Object.values(scMap).map(r => {
+      const acc = r.stitched > 0 ? Math.max(0, Math.round(((r.stitched - r.fault) / r.stitched) * 1000) / 10) : null;
+      return `<tr>
+        <td><strong>${esc(r.name)}</strong></td>
+        <td style="text-align:right;">${r.stitched}</td>
+        <td style="text-align:right;color:#dc2626;font-weight:700;">${r.fault}</td>
+        <td style="text-align:right;color:#2563eb;">${r.custChange}</td>
+        <td style="text-align:right;font-weight:800;">${acc !== null ? `${acc}%` : '—'}</td>
+      </tr>`;
+    }).join('') || '<tr><td colspan="5" class="ta-c" style="padding:18px;color:var(--text-muted);">No tablet measurements synced yet.</td></tr>';
+  }
+
+  const altTbody = document.getElementById('th-alt-tbody');
+  if (altTbody) {
+    altTbody.innerHTML = alts.map(a => {
+      const diffs = Object.entries(a.diff_values || {}).map(([k, d]) => `${k}: ${d > 0 ? '+' + d : d}`).join(', ') || 'Standalone';
+      return `<tr>
+        <td>${a.bill_number ? `<a href="javascript:void(0)" onclick="openBillPreviewModal('${a.bill_number}')" style="font-weight:700;">#KALP-${String(a.bill_number).padStart(4, '0')}</a>` : 'Walk-in'}</td>
+        <td>${esc(a.person_name)}</td>
+        <td>${esc(a.garment_type)}</td>
+        <td>${esc(a.assigned_tailor_name || '—')}</td>
+        <td>${esc(a.reason)} ${a.is_tailor_fault ? '<small style="color:#dc2626;">(Fault)</small>' : '<small style="color:#2563eb;">(Cust)</small>'}</td>
+        <td style="font-size:0.82rem;">${esc(diffs)}</td>
+        <td><span class="badge">${esc(a.status)}</span></td>
+      </tr>`;
+    }).join('') || '<tr><td colspan="7" class="ta-c" style="padding:18px;color:var(--text-muted);">Zero alterations logged in this period!</td></tr>';
+  }
+
+  const profCountMap = {};
+  meas.forEach(m => {
+    profCountMap[m.garment_type] = (profCountMap[m.garment_type] || 0) + (parseInt(m.qty) || 1);
+    const fc = m.fabric_category || 'Unspecified';
+    if (!fabricCatMap[fc]) fabricCatMap[fc] = { items: 0, meters: 0, profiles: 0 };
+    fabricCatMap[fc].profiles += (parseInt(m.qty) || 1);
+  });
+  const gNames = Array.from(new Set([...Object.keys(garmentBillCount), ...Object.keys(profCountMap)]));
+  const gCatTbody = document.getElementById('th-garment-cat-tbody');
+  if (gCatTbody) {
+    gCatTbody.innerHTML = gNames.map(g => `<tr><td><strong>${esc(g)}</strong></td><td style="text-align:right;">${garmentBillCount[g] || 0}</td><td style="text-align:right;">${profCountMap[g] || 0}</td></tr>`).join('')
+      || '<tr><td colspan="3" class="ta-c" style="padding:16px;color:var(--text-muted);">No garment data yet.</td></tr>';
+  }
+  const fCatTbody = document.getElementById('th-fabric-cat-tbody');
+  if (fCatTbody) {
+    fCatTbody.innerHTML = Object.entries(fabricCatMap).sort((a, b) => b[1].meters - a[1].meters).map(([cat, v]) =>
+      `<tr><td><strong>${esc(cat)}</strong></td><td style="text-align:right;">${v.items}</td><td style="text-align:right;">${v.meters.toFixed(2)} m</td><td style="text-align:right;">${v.profiles}</td></tr>`
+    ).join('') || '<tr><td colspan="4" class="ta-c" style="padding:16px;color:var(--text-muted);">No fabric category data yet.</td></tr>';
+  }
+
+  if (!tailorSuiteState.schemaReady && supabaseClient && navigator.onLine) {
+    refreshTailorCloudData(false);
+  }
+}
+
+async function renderBillPreviewTailorMeasurements(bill) {
+  const host = document.getElementById('bill-preview-tailor-meas');
+  if (!host || !bill) return;
+  const bNum = parseInt(String(bill.billNumber || '').replace(/\D/g, ''));
+  if (!bNum || !supabaseClient || !navigator.onLine) return;
+  try {
+    const { data, error } = await supabaseClient.from('kalp_measurements').select('*').eq('bill_number', bNum).order('person_name', { ascending: true });
+    if (error || !data || data.length === 0) return;
+    host.innerHTML = `
+      <div style="background:#f2f7f4;border:1.5px solid #093118;border-left:5px solid #c5b057;border-radius:10px;padding:12px 16px;margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
+          <strong style="color:#093118;font-size:0.86rem;text-transform:uppercase;letter-spacing:0.4px;">🪡 Saved Tailor Studio Measurements (${data.length})</strong>
+          <span style="font-size:0.72rem;background:#093118;color:#e5d589;padding:2px 8px;border-radius:10px;font-weight:700;">Synced from Tablet</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;">
+          ${data.map(m => `
+            <div style="background:#fff;border:1px solid #d7e2da;border-radius:8px;padding:9px 11px;font-size:0.82rem;">
+              <div style="display:flex;justify-content:space-between;gap:6px;margin-bottom:4px;">
+                <strong style="color:#093118;">${esc(m.person_name)} — ${esc(m.garment_type)}</strong>
+                <span style="font-size:0.7rem;text-transform:uppercase;font-weight:700;color:#6e5b14;">${esc(m.status)}</span>
+              </div>
+              <div style="color:#4b5563;line-height:1.4;">${Object.entries(m.values || {}).map(([k, v]) => `<span><strong>${esc(k.toUpperCase())}:</strong> ${esc(v)}</span>`).join(' • ')}</div>
+              ${m.fit_notes ? `<div style="margin-top:4px;color:#78350f;"><em>Fit: ${esc(m.fit_notes)}</em></div>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  } catch {}
+}
+
+function sendWhatsAppBillObject(billId) {
+  const bills = getData(STORAGE_KEYS.bills) || [];
+  const bill = bills.find(b => String(b.id) === String(billId));
+  if (!bill) return showToast('Bill not found', 'error');
+  sendBillOnWhatsApp(bill);
+}
+
+function sendPreviewBillWhatsApp() {
+  if (!currentPreviewBill) return;
+  sendBillOnWhatsApp(currentPreviewBill);
+}
+
+function sendBillOnWhatsApp(bill) {
+  const phone = _cleanPhone10(bill.phone);
+  if (phone.length < 10) return showToast('This bill has no 10-digit customer phone number', 'warning');
+  const shop = getShopDetails();
+  const bNo = `KALP-${String(bill.billNumber || '').replace(/\D/g, '').padStart(4, '0')}`;
+  const fabric = parseFloat(bill.grandTotal || bill.subtotal) || 0;
+  const tailor = parseFloat(bill.tailorAmount) || 0;
+  const total = fabric + tailor;
+  const pending = getBillPendingAmount(bill);
+  const paid = Math.max(0, total - Math.max(0, pending));
+  const lines = (bill.items || []).slice(0, 12).map(it => `• ${it.itemName || 'Item'}${it.mts ? ` (${it.mts}m)` : ''} — ₹${(parseFloat(it.total) || 0).toFixed(2)}`);
+
+  const msg = [
+    `*${shop.name || 'KALP'}*`,
+    `Invoice: *#${bNo}*${bill.orderNumber ? ` | Order #${bill.orderNumber}` : ''}`,
+    `Date: ${formatDate(bill.date)}`,
+    `Customer: ${bill.customerName || 'Walk-in Customer'}`,
+    '',
+    '*Items:*',
+    ...lines,
+    '',
+    `Fabric Total: ₹${fabric.toFixed(2)}`,
+    tailor > 0 ? `Tailoring Charges: ₹${tailor.toFixed(2)}` : null,
+    `*Grand Total: ₹${total.toFixed(2)}*`,
+    `Paid: ₹${paid.toFixed(2)} | ${pending > 0.01 ? `*Pending: ₹${pending.toFixed(2)}*` : 'Status: *PAID ✅*'}`,
+    bill.deliveryDate ? `\nDelivery Date: *${formatDate(bill.deliveryDate)}*` : null,
+    'Trial & Delivery Hours: *12:00 PM to 8:00 PM Strictly*',
+    '',
+    'Thank you for shopping with KALP!'
+  ].filter(x => x !== null).join('\n');
+
+  window.open(`https://wa.me/91${phone}?text=${encodeURIComponent(msg)}`, '_blank');
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  setTimeout(() => {
+    refreshBillingCustomerDatalist();
+    if (supabaseClient && navigator.onLine) refreshTailorCloudData(false);
+  }, 1600);
 });
 

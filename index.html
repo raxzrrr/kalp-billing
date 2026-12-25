@@ -83,6 +83,14 @@
         <span class="nav-icon">👨‍💼</span>
         <span class="nav-text">Staff</span>
       </a>
+      <a href="#customers" class="nav-item" data-page="customers" id="nav-customers">
+        <span class="nav-icon">👥</span>
+        <span class="nav-text">Customers</span>
+      </a>
+      <a href="#tailoring" class="nav-item" data-page="tailoring" id="nav-tailoring">
+        <span class="nav-icon">🪡</span>
+        <span class="nav-text">Tailoring Hub</span>
+      </a>
       <div class="nav-label" style="margin-top:16px;">Settings</div>
       <a href="#shopdetails" class="nav-item" data-page="shopdetails" id="nav-shopdetails">
         <span class="nav-icon">🏪</span>
@@ -484,7 +492,8 @@
             <div class="form-row">
               <div class="form-group">
                 <label class="form-label">Customer Name</label>
-                <input type="text" class="form-input" id="bill-customer-name" placeholder="Enter customer name">
+                <input type="text" class="form-input" id="bill-customer-name" placeholder="Enter customer name" list="bill-customer-datalist" onchange="autofillCustomerFromDirectory(this.value)">
+                <datalist id="bill-customer-datalist"></datalist>
               </div>
               <div class="form-group">
                 <label class="form-label">Phone Number</label>
@@ -1014,6 +1023,190 @@
             </div>
           </div>
 
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== CUSTOMERS DIRECTORY (Shared with Tailor Studio) ===== -->
+    <section class="page-section" id="page-customers">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Customers &amp; Contacts</h1>
+          <p class="page-subtitle">Master customer DB shared with KALP Tailor Studio — works even with No Tailoring bills</p>
+        </div>
+        <div class="page-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-outline" onclick="seedCustomersFromBills()">🔄 Sync From Bills</button>
+          <button class="btn btn-primary" onclick="openKalpCustomerModal()">➕ Add Customer</button>
+        </div>
+      </div>
+      <div class="page-content">
+        <div class="card" style="margin-bottom:14px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
+          <input type="text" class="form-input" id="kalp-cust-search" placeholder="Search by Name, Phone, or Family Group..." oninput="renderKalpCustomersPage()" style="flex:1;min-width:220px;">
+          <span class="badge" id="kalp-cust-count" style="background:rgba(108,99,255,0.1);color:var(--primary-color);padding:6px 12px;font-weight:700;">0 customers</span>
+        </div>
+        <div class="table-container">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Customer</th>
+                <th>Phone</th>
+                <th>Family / Group</th>
+                <th style="text-align:right;">Bills</th>
+                <th style="text-align:right;">Total Spend</th>
+                <th style="text-align:center;">Profiles</th>
+                <th style="text-align:center;">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="kalp-cust-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== TAILORING HUB (Income Dashboard, Accuracy & Garment Analytics) ===== -->
+    <section class="page-section" id="page-tailoring">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Tailoring Hub</h1>
+          <p class="page-subtitle">Tailoring income dashboard, tailor accuracy &amp; garment category analytics (Owner Only)</p>
+        </div>
+        <div class="page-actions" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <select class="form-input" id="tailoring-date-range" onchange="renderTailoringHub()" style="width:auto;">
+            <option value="today">Today</option>
+            <option value="7d">Last 7 Days</option>
+            <option value="30d">Last 30 Days</option>
+            <option value="this_month" selected>This Month</option>
+            <option value="all">All Time</option>
+          </select>
+          <button class="btn btn-outline" onclick="refreshTailorCloudData(true)">🔄 Refresh Tailor Data</button>
+        </div>
+      </div>
+      <div class="page-content">
+        <div id="tailor-schema-banner" style="display:none;margin-bottom:14px;padding:12px 16px;border-radius:10px;background:#fef3c7;border:1px solid #f59e0b;color:#78350f;font-size:0.86rem;">
+          ⚠️ Tailor tables not yet created in Supabase. Run <code>supabase/tailor_schema.sql</code> in Supabase SQL Editor to enable live sync with the KALP Tailor tablet app. (Tailoring Income Dashboard already works from your existing bills!)
+        </div>
+
+        <div class="stats-grid" style="margin-bottom:18px;">
+          <div class="stat-card">
+            <div class="stat-icon" style="background:rgba(9,49,24,0.12);color:#093118;">🪡</div>
+            <div class="stat-info">
+              <div class="stat-value" id="th-revenue">₹0</div>
+              <div class="stat-label">Tailoring Income</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon" style="background:rgba(197,176,87,0.18);color:#8a7420;">📊</div>
+            <div class="stat-info">
+              <div class="stat-value" id="th-share">0%</div>
+              <div class="stat-label">Share of Total Sales</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon" style="background:rgba(245,158,11,0.14);color:#d97706;">⏳</div>
+            <div class="stat-info">
+              <div class="stat-value" id="th-bills-count">0</div>
+              <div class="stat-label">Tailoring Bills</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon" style="background:rgba(34,197,94,0.14);color:#16a34a;">🎯</div>
+            <div class="stat-info">
+              <div class="stat-value" id="th-accuracy">—</div>
+              <div class="stat-label">First-Time Fit Accuracy</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon" style="background:rgba(239,68,68,0.12);color:#dc2626;">🔧</div>
+            <div class="stat-info">
+              <div class="stat-value" id="th-alterations">0</div>
+              <div class="stat-label">Alterations Logged</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon" style="background:rgba(59,130,246,0.12);color:#2563eb;">👔</div>
+            <div class="stat-info">
+              <div class="stat-value" id="th-garments">0</div>
+              <div class="stat-label">Garments Stitched</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="staff-tabs" style="margin-bottom:16px;">
+          <button class="staff-tab active" id="th-tab-income" onclick="switchTailoringTab('income')">💰 Income Dashboard</button>
+          <button class="staff-tab" id="th-tab-accuracy" onclick="switchTailoringTab('accuracy')">🎯 Tailor Accuracy &amp; Alterations</button>
+          <button class="staff-tab" id="th-tab-garments" onclick="switchTailoringTab('garments')">📊 Garments &amp; Fabric Categories</button>
+        </div>
+
+        <div id="th-panel-income">
+          <div class="analytics-grid" style="margin-bottom:16px;">
+            <div class="card">
+              <h3 class="section-title" style="margin-bottom:12px;">Tailoring vs Fabric Revenue</h3>
+              <div style="height:240px;"><canvas id="thSplitChart"></canvas></div>
+            </div>
+            <div class="card">
+              <h3 class="section-title" style="margin-bottom:12px;">Tailoring Income by Garment Item</h3>
+              <div style="height:240px;"><canvas id="thGarmentRevChart"></canvas></div>
+            </div>
+          </div>
+          <div class="card">
+            <h3 class="section-title" style="margin-bottom:12px;">Recent Tailoring Bills</h3>
+            <div class="table-container" style="border:none;box-shadow:none;">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Bill #</th><th>Customer</th><th>Date</th><th>Garments</th><th style="text-align:right;">Fabric</th><th style="text-align:right;">Tailoring</th><th style="text-align:center;">Actions</th></tr>
+                </thead>
+                <tbody id="th-bills-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="th-panel-accuracy" style="display:none;">
+          <div class="card" style="margin-bottom:16px;">
+            <h3 class="section-title" style="margin-bottom:12px;">Tailor Accuracy Scorecard (Tailor Fault vs. Customer Change)</h3>
+            <div class="table-container" style="border:none;box-shadow:none;">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Tailor / Master</th><th style="text-align:right;">Stitched</th><th style="text-align:right;">Tailor Fault Alts</th><th style="text-align:right;">Customer Change Alts</th><th style="text-align:right;">Accuracy %</th></tr>
+                </thead>
+                <tbody id="th-scorecard-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <h3 class="section-title" style="margin-bottom:12px;">Altered Orders &amp; Bills Log</h3>
+            <div class="table-container" style="border:none;box-shadow:none;">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Bill #</th><th>Person</th><th>Garment</th><th>Tailor</th><th>Reason</th><th>Differences (New vs Prev)</th><th>Status</th></tr>
+                </thead>
+                <tbody id="th-alt-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="th-panel-garments" style="display:none;">
+          <div class="analytics-grid">
+            <div class="card">
+              <h3 class="section-title" style="margin-bottom:12px;">Garments Stitched by Type</h3>
+              <div class="table-container" style="border:none;box-shadow:none;">
+                <table class="data-table">
+                  <thead><tr><th>Garment Type</th><th style="text-align:right;">Count (Bills)</th><th style="text-align:right;">Profiles (Tablet)</th></tr></thead>
+                  <tbody id="th-garment-cat-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card">
+              <h3 class="section-title" style="margin-bottom:12px;">Fabric Categories Sold &amp; Stitched</h3>
+              <div class="table-container" style="border:none;box-shadow:none;">
+                <table class="data-table">
+                  <thead><tr><th>Category</th><th style="text-align:right;">Items Sold</th><th style="text-align:right;">Meters</th><th style="text-align:right;">Tailor Profiles</th></tr></thead>
+                  <tbody id="th-fabric-cat-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -1935,7 +2128,10 @@
         <h3 class="modal-title" id="bill-preview-title" style="margin: 0; font-size: 1.15rem; font-weight: 700;">📄 Bill Preview</h3>
         <span class="badge" id="bill-preview-badge" style="background: rgba(108,99,255,0.12); color: var(--primary-color); font-weight: 700; padding: 4px 10px; font-size: 0.85rem; border-radius: 12px;">#KALP-0000</span>
       </div>
-      <div style="display: flex; align-items: center; gap: 8px;">
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <button class="btn btn-sm" id="btn-preview-wa-bill" onclick="sendPreviewBillWhatsApp()" title="Send Bill via WhatsApp" style="font-weight: 600; background: #16a34a; color: #fff; border: none;">
+          📲 WhatsApp Bill
+        </button>
         <button class="btn btn-outline btn-sm" id="btn-preview-edit-bill" title="Open in Billing Editor" style="font-weight: 600;">
           📝 Edit Bill
         </button>
@@ -2009,7 +2205,7 @@
   </div>
 </div>
 
-<script src="app.js?v=4.2.0"></script>
+<script src="app.js?v=4.3.0"></script>
 <script>
   // PWA Service Worker Registration
   if ('serviceWorker' in navigator) {
