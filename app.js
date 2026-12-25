@@ -30,12 +30,166 @@ const STORAGE_KEYS = {
   screensaverTimeout: 'kalp_screensaver_timeout'
 };
 
-// --- Global Cache for Performance
+// --- Global Cache for Performance ---
 const appCache = {};
 const viewCache = {
   cashLedger: '',
   bankLedger: ''
 };
+
+// --- IndexedDB Offline Persistence Layer (500+ MB vs 5 MB localStorage limit) ---
+const IDB_NAME = 'kalp_offline_db';
+const IDB_STORE = 'kv';
+const IDB_VERSION = 1;
+// Small scalar keys remain mirrored in localStorage for instant synchronous paint
+const LOCAL_SCALAR_KEYS = new Set([
+  STORAGE_KEYS.theme,
+  STORAGE_KEYS.billCounter,
+  STORAGE_KEYS.barcodeCounter,
+  STORAGE_KEYS.screensaverKey,
+  STORAGE_KEYS.screensaverTimeout
+]);
+
+const IDBStore = {
+  db: null,
+  ready: false,
+  init() {
+    if (this.db) return Promise.resolve(this.db);
+    if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+    return new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE);
+          }
+        };
+        req.onsuccess = (e) => {
+          this.db = e.target.result;
+          this.ready = true;
+          resolve(this.db);
+        };
+        req.onerror = () => {
+          console.warn('IndexedDB unavailable — falling back to localStorage');
+          resolve(null);
+        };
+      } catch (err) {
+        console.warn('IndexedDB init exception:', err);
+        resolve(null);
+      }
+    });
+  },
+  async getAll() {
+    const db = await this.init();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const store = tx.objectStore(IDB_STORE);
+        const result = {};
+        const req = store.openCursor();
+        req.onsuccess = (e) => {
+          const cursor = e.target.result;
+          if (cursor) {
+            result[cursor.key] = cursor.value;
+            cursor.continue();
+          } else {
+            resolve(result);
+          }
+        };
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+  },
+  async set(key, value) {
+    const db = await this.init();
+    if (!db) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(value, key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch {
+        resolve(false);
+      }
+    });
+  },
+  async remove(key) {
+    const db = await this.init();
+    if (!db) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).delete(key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+};
+
+function safeLocalStorageSet(key, strVal) {
+  try {
+    localStorage.setItem(key, strVal);
+    return true;
+  } catch (err) {
+    // Never crash the app if 5 MB localStorage quota is hit
+    console.warn(`localStorage write skipped for ${key}:`, err.name || err.message);
+    return false;
+  }
+}
+
+function persistLocalKey(key, value) {
+  appCache[key] = value;
+  if (IDBStore.ready || typeof indexedDB !== 'undefined') {
+    IDBStore.set(key, value);
+    // Keep only tiny scalar keys in localStorage; keep heavy arrays exclusively in IndexedDB
+    if (LOCAL_SCALAR_KEYS.has(key)) {
+      safeLocalStorageSet(key, typeof value === 'object' ? JSON.stringify(value) : String(value));
+    } else {
+      try { localStorage.removeItem(key); } catch {}
+    }
+  } else {
+    safeLocalStorageSet(key, typeof value === 'object' ? JSON.stringify(value) : String(value));
+  }
+}
+
+async function hydrateCacheFromIndexedDB() {
+  const stored = await IDBStore.getAll();
+  if (stored) {
+    Object.entries(stored).forEach(([k, v]) => {
+      if (v !== undefined) appCache[k] = v;
+    });
+  }
+
+  // One-time safe migration: move any legacy localStorage keys into IndexedDB and free up 5 MB quota
+  const allKeys = Object.values(STORAGE_KEYS);
+  for (const key of allKeys) {
+    const lsRaw = localStorage.getItem(key);
+    if (lsRaw !== null) {
+      let parsed = lsRaw;
+      if (!LOCAL_SCALAR_KEYS.has(key)) {
+        try { parsed = JSON.parse(lsRaw); } catch { parsed = lsRaw; }
+      }
+      if (appCache[key] === undefined) {
+        appCache[key] = parsed;
+      }
+      if (IDBStore.ready) {
+        const ok = await IDBStore.set(key, appCache[key]);
+        // Only remove heavy data from localStorage after IndexedDB confirms durable write
+        if (ok && !LOCAL_SCALAR_KEYS.has(key)) {
+          try { localStorage.removeItem(key); } catch {}
+        }
+      }
+    }
+  }
+}
 
 // --- Supabase Cloud Sync Setup ---
 const DEFAULT_SUPABASE_URL = 'https://hrdirkxtydyprrqexnln.supabase.co';
@@ -99,8 +253,7 @@ function handleRealtimeBillInsert(newRow) {
   if (exists) return;
 
   bills.push(bill);
-  appCache[STORAGE_KEYS.bills] = bills;
-  localStorage.setItem(STORAGE_KEYS.bills, JSON.stringify(bills));
+  persistLocalKey(STORAGE_KEYS.bills, bills);
 
   // Advance counter if higher
   if (bill.billNumber > getBillCounter()) {
@@ -122,8 +275,7 @@ function handleRealtimeBillUpdate(newRow) {
   const idx = bills.findIndex(b => b.id === bill.id);
   if (idx !== -1) {
     bills[idx] = bill;
-    appCache[STORAGE_KEYS.bills] = bills;
-    localStorage.setItem(STORAGE_KEYS.bills, JSON.stringify(bills));
+    persistLocalKey(STORAGE_KEYS.bills, bills);
     rebuildLedgerCache();
     if (typeof refreshDashboard === 'function') refreshDashboard();
     if (typeof renderRecentBillsTable === 'function') renderRecentBillsTable();
@@ -135,8 +287,7 @@ function handleRealtimeBillDelete(oldRow) {
   const bills = getData(STORAGE_KEYS.bills);
   const updated = bills.filter(b => b.id !== oldRow.id);
   if (updated.length !== bills.length) {
-    appCache[STORAGE_KEYS.bills] = updated;
-    localStorage.setItem(STORAGE_KEYS.bills, JSON.stringify(updated));
+    persistLocalKey(STORAGE_KEYS.bills, updated);
     rebuildLedgerCache();
     if (typeof refreshDashboard === 'function') refreshDashboard();
     if (typeof renderRecentBillsTable === 'function') renderRecentBillsTable();
@@ -367,8 +518,7 @@ function migrateAndFixBillPendingAmounts() {
   const rawOrders = getData(STORAGE_KEYS.orders) || [];
   const cleanOrders = rawOrders.filter(o => !String(o?.id || '').startsWith('ord-') && !/^customer\s*\d+$/i.test(String(o?.customerName || '').trim()));
   if (cleanOrders.length !== rawOrders.length) {
-    appCache[STORAGE_KEYS.orders] = cleanOrders;
-    localStorage.setItem(STORAGE_KEYS.orders, JSON.stringify(cleanOrders));
+    persistLocalKey(STORAGE_KEYS.orders, cleanOrders);
   }
 
   const bills = appCache[STORAGE_KEYS.bills] || (function() {
@@ -390,8 +540,7 @@ function migrateAndFixBillPendingAmounts() {
   });
 
   if (changed) {
-    appCache[STORAGE_KEYS.bills] = bills;
-    localStorage.setItem(STORAGE_KEYS.bills, JSON.stringify(bills));
+    persistLocalKey(STORAGE_KEYS.bills, bills);
   }
 }
 
@@ -421,24 +570,27 @@ async function pullFromCloud() {
         }
 
         appCache[row.key] = val;
-
-        // Scalars (theme, counters) are stored as plain strings in localStorage
-        if (row.key === STORAGE_KEYS.theme ||
-            row.key === STORAGE_KEYS.billCounter ||
-            row.key === STORAGE_KEYS.barcodeCounter) {
-          localStorage.setItem(row.key, String(val));
-        } else {
-          localStorage.setItem(row.key, JSON.stringify(val));
-        }
+        persistLocalKey(row.key, val);
       });
       success = true;
     }
 
-    // 2. Pull dedicated bills table if available (individual rows)
-    const billsResult = await supabaseClient
-      .from('kalp_bills')
-      .select('raw_data, bill_number')
-      .order('id', { ascending: true });
+    // 2. Pull dedicated bills table with pagination (avoids Supabase 1,000-row cap)
+    let allTableRows = [];
+    let billsErr = null;
+    const BILL_PAGE = 1000;
+    for (let offset = 0; ; offset += BILL_PAGE) {
+      const pageRes = await supabaseClient
+        .from('kalp_bills')
+        .select('raw_data, bill_number')
+        .order('id', { ascending: true })
+        .range(offset, offset + BILL_PAGE - 1);
+      if (pageRes.error) { billsErr = pageRes.error; break; }
+      const batch = pageRes.data || [];
+      allTableRows.push(...batch);
+      if (batch.length < BILL_PAGE) break;
+    }
+    const billsResult = { data: allTableRows, error: billsErr };
 
     if (billsResult.error) {
       console.error('kalp_bills pull error:', billsResult.error);
@@ -476,8 +628,7 @@ async function pullFromCloud() {
       });
 
       const mergedBills = Array.from(billMap.values()).sort((a, b) => (Number(a.billNumber) || 0) - (Number(b.billNumber) || 0));
-      appCache[STORAGE_KEYS.bills] = mergedBills;
-      localStorage.setItem(STORAGE_KEYS.bills, JSON.stringify(mergedBills));
+      persistLocalKey(STORAGE_KEYS.bills, mergedBills);
       migrateAndFixBillPendingAmounts();
 
       // Automatically sync bill counter to highest cloud bill number to avoid collisions
@@ -548,8 +699,8 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 function getData(key) {
-  if (appCache[key]) return appCache[key];
-  try { 
+  if (appCache[key] !== undefined) return appCache[key];
+  try {
     const data = JSON.parse(localStorage.getItem(key)) || [];
     appCache[key] = data;
     return data;
@@ -558,9 +709,8 @@ function getData(key) {
 }
 
 function setData(key, data) {
-  appCache[key] = data; // Sync cache
-  localStorage.setItem(key, JSON.stringify(data));
-  
+  persistLocalKey(key, data);
+
   // Sync asynchronously to Supabase cloud
   syncToCloud(key, data);
 
@@ -571,28 +721,44 @@ function setData(key, data) {
   setTimeout(updateStorageMeter, 50);
 }
 
-function updateStorageMeter() {
+async function updateStorageMeter() {
   try {
-    let totalBytes = 0;
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k) {
-        const val = localStorage.getItem(k) || '';
-        totalBytes += (k.length + val.length) * 2;
+    // Measure actual cached data size across appCache (not limited to 5 MB localStorage)
+    let dataBytes = 0;
+    const allKeys = Object.values(STORAGE_KEYS);
+    for (const k of allKeys) {
+      if (appCache[k] !== undefined) {
+        const str = typeof appCache[k] === 'string' ? appCache[k] : JSON.stringify(appCache[k]);
+        dataBytes += (str ? str.length : 0);
       }
     }
-    const totalMB = totalBytes / (1024 * 1024);
-    const maxMB = 5.0;
-    const pct = Math.min(100, Math.round((totalMB / maxMB) * 100));
+    const usedMB = dataBytes / (1024 * 1024);
+
+    let maxMB = 500;
+    let displayMax = '500+ MB';
+    if (navigator.storage && navigator.storage.estimate) {
+      try {
+        const est = await navigator.storage.estimate();
+        if (est && est.quota && est.quota > 0) {
+          maxMB = est.quota / (1024 * 1024);
+          displayMax = maxMB >= 1024 ? `${(maxMB / 1024).toFixed(0)} GB` : `${Math.round(maxMB)} MB`;
+        }
+      } catch {}
+    }
+
+    const rawPct = maxMB > 0 ? (usedMB / maxMB) * 100 : 0;
+    const pct = Math.min(100, Math.round(rawPct));
 
     const textEl = document.getElementById('storage-text');
     const barEl = document.getElementById('storage-bar');
     const mbEl = document.getElementById('storage-mb');
+    const maxEl = document.getElementById('storage-max-mb');
 
-    if (textEl) textEl.textContent = `${pct}%`;
-    if (mbEl) mbEl.textContent = totalMB.toFixed(2);
+    if (textEl) textEl.textContent = (usedMB > 0 && rawPct < 1) ? '<1%' : `${pct}%`;
+    if (mbEl) mbEl.textContent = usedMB.toFixed(2);
+    if (maxEl) maxEl.textContent = displayMax;
     if (barEl) {
-      barEl.style.width = `${pct}%`;
+      barEl.style.width = `${Math.max(pct, usedMB > 0 ? 2 : 0)}%`;
       if (pct > 80) barEl.style.background = '#ef4444';
       else if (pct > 60) barEl.style.background = '#f59e0b';
       else barEl.style.background = '#4caf50';
@@ -622,8 +788,7 @@ function setBillCounter(val) {
   const num = parseInt(val) || 0;
   const current = getBillCounter();
   const next = Math.max(current, num);
-  appCache[STORAGE_KEYS.billCounter] = next;
-  localStorage.setItem(STORAGE_KEYS.billCounter, next.toString());
+  persistLocalKey(STORAGE_KEYS.billCounter, next);
   syncToCloud(STORAGE_KEYS.billCounter, next);
   return next;
 }
@@ -640,8 +805,7 @@ function getBarcodeCounter() {
 
 function incrementBarcodeCounter() {
   const next = getBarcodeCounter() + 1;
-  appCache[STORAGE_KEYS.barcodeCounter] = next;
-  localStorage.setItem(STORAGE_KEYS.barcodeCounter, next.toString());
+  persistLocalKey(STORAGE_KEYS.barcodeCounter, next);
   syncToCloud(STORAGE_KEYS.barcodeCounter, next);
   return next;
 }
@@ -730,6 +894,9 @@ window.addEventListener('DOMContentLoaded', async () => {
   const hideBoot = () => {
     if (bootEl) bootEl.style.display = 'none';
   };
+
+  // Initialize IndexedDB & migrate any legacy localStorage records safely first
+  await hydrateCacheFromIndexedDB();
 
   // Initialize cloud sync & visual sync status
   initSupabase();
@@ -7277,9 +7444,14 @@ function deleteConsignment(id) {
 function exportAllData() {
   const exportData = {};
   for (const [key, storageKey] of Object.entries(STORAGE_KEYS)) {
-    const data = localStorage.getItem(storageKey);
-    if (data !== null) {
-      exportData[storageKey] = data;
+    if (appCache[storageKey] !== undefined) {
+      const val = appCache[storageKey];
+      exportData[storageKey] = typeof val === 'string' ? val : JSON.stringify(val);
+    } else {
+      const data = localStorage.getItem(storageKey);
+      if (data !== null) {
+        exportData[storageKey] = data;
+      }
     }
   }
   
@@ -7356,16 +7528,15 @@ function importAllData(event) {
       let importedKeysCount = 0;
       const importedData = {};
 
-      // Step 1: Write all valid keys to localStorage
+      // Step 1: Write all valid keys to IndexedDB (+ scalar keys to localStorage)
       for (const [key, value] of Object.entries(parsedData)) {
         if (validKeys.includes(key)) {
-          localStorage.setItem(key, value);
-          // Also parse and cache the value for Supabase sync below
           try {
             importedData[key] = typeof value === 'string' ? JSON.parse(value) : value;
           } catch {
             importedData[key] = value;
           }
+          persistLocalKey(key, importedData[key]);
           importedKeysCount++;
         }
       }
